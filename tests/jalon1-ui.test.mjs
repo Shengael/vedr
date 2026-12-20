@@ -117,6 +117,7 @@ async function launch(temp, fixture, extraEnv = {}) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.addScriptToEvaluateOnNewDocument", {
     source: `window.__TAURI__ = { core: { invoke: async (command, args) => {
+      if (command === 'startup_repository') await new Promise(resolve => { window.resumeStartup = resolve; });
       const response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({command, ...args})});
       const result = await response.json();
       if (result.error) throw Error(result.error);
@@ -137,6 +138,7 @@ async function launch(temp, fixture, extraEnv = {}) {
     assert.fail("Timed out: " + label);
   };
   return {
+    cdp,
     evaluate,
     wait,
     events,
@@ -176,6 +178,19 @@ test("Jalon 1: Multi-repo tabs, worktree indicator, WIP dot, Workspaces Hub & ba
   let browser;
   try {
     browser = await launch(temp, repoA, { VEDR_CONFIG_DIR: cfgDir });
+    await browser.wait("typeof window.resumeStartup === 'function'", "Startup pending");
+    assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('#startup')).visibility"), "visible");
+    const motion = (value) => browser.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value }],
+    });
+    const trace = "getComputedStyle(document.querySelector('.startup-trace')).animationName";
+    await motion("reduce");
+    assert.equal(await browser.evaluate(trace), "none");
+    await motion("no-preference");
+    assert.equal(await browser.evaluate(trace), "trace-mark");
+    await browser.evaluate("window.resumeStartup()");
+    await browser.wait("getComputedStyle(document.querySelector('#startup')).visibility === 'hidden'", "Splash dismissed");
+    assert.equal(await browser.evaluate("document.querySelector('#repository-progress').hidden"), true);
     await browser.wait("document.querySelector('#welcome-open:enabled') !== null && document.querySelector('#repo-hub:not([hidden])') !== null", "Repo Hub visible and initialized on start");
 
     // Create a local workspace pointing to wsRoot

@@ -1831,3 +1831,91 @@ body.is-native-mac .tab-bar {
 @media (max-width: 400px) {
   .network-context > div, .network-choice-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Startup follows session restoration, with no minimum display time. */
+#startup {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  background: var(--canvas);
+  color: var(--text);
+  user-select: none;
+}
+#startup svg { width: 76px; height: 76px; color: var(--amber); }
+#startup strong { font: 650 27px/1.2 var(--sans); letter-spacing: -.03em; }
+#startup-status { margin-top: 14px; font-size: var(--type-control); color: var(--muted); font-variant-numeric: tabular-nums; }
+#startup.ready { opacity: 0; visibility: hidden; pointer-events: none; }
+
+#repository-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 90;
+}
+#repository-progress::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--amber);
+}
+
+:is(.loading-note, #network-progress)::before,
+#fetch-repository[aria-busy="true"]::before,
+:is(.graph-pager, .launchpad-view) .button[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--amber);
+  border-right-color: var(--amber);
+  border-radius: 50%;
+  vertical-align: -.14em;
+  animation: var(--loader-motion, none);
+}
+:is(.loading-note, #network-progress)::before { margin-right: var(--space-inline); }
+#fetch-repository[aria-busy="true"] .icon { display: none; }
+.repo-hub:has(#hub-sections[aria-busy="true"]) #hub-refresh .icon {
+  color: var(--amber);
+  animation: var(--loader-motion, none);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root { --loader-motion: loader-turn 760ms linear 140ms infinite; }
+
+  #startup.ready { transition: opacity 170ms ease-out, visibility 0s 170ms; }
+  #startup .startup-trace {
+    stroke-dasharray: 1;
+    animation: trace-mark 480ms var(--ease-out);
+  }
+  #startup:not(.ready) circle { animation: node-pulse 1.3s ease-in-out infinite alternate; }
+  #repository-progress::before {
+    width: 32%;
+    animation: progress-sweep 1.25s ease-in-out 160ms infinite backwards;
+  }
+  #search-count[aria-busy="true"] { animation: node-pulse 650ms ease-in-out infinite alternate; }
+
+  :is(.repo-switcher-popover, .notifications-popover, .profile-dropdown) {
+    animation: flyout-enter 120ms var(--ease-out);
+  }
+  :is(.repo-hub, .launchpad-view, .settings-view, .repository-view, .central-diff-view) {
+    animation: fade-in 145ms var(--ease-out);
+  }
+  :is(.notice, .terminal-dock) { animation: panel-enter 150ms var(--ease-out); }
+  :is(.hub-section-head, .branch-tree summary, .inspector-tree-folder > summary) > .icon:first-child {
+    transition: transform 130ms var(--ease-out);
+  }
+}
+
+@keyframes trace-mark { from { stroke-dashoffset: 1; } }
+@keyframes node-pulse { from { opacity: .45; } to { opacity: 1; } }
+@keyframes progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(313%); } }
+@keyframes loader-turn { to { transform: rotate(1turn); } }
+@keyframes panel-enter { from { opacity: 0; translate: 0 5px; } }

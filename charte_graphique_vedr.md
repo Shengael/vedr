@@ -20,6 +20,12 @@ Le logo associe trois éléments dans une forme géométrique.
 2. **Un faucon en piqué ou de profil** (ailes déployées formant les deux branches du V).
 3. **Un embranchement Git** (un nœud central d'où partent deux branches divergentes).
 
+### Écran de démarrage
+
+Sur le fond de la fenêtre, le double tracé du V reprend la couleur d’accent du thème. Le symbole de 76 px surmonte le nom **Vedr** et une ligne de statut. Les chiffres du compteur ont une largeur fixe pour stabiliser la lecture pendant la restauration des onglets.
+
+Le V se dessine en 480 ms et le nœud à sa base pulse pendant l’attente. Dès que la session est prête, un fondu de 170 ms révèle l’interface, même si le tracé est encore en cours. Avec le mouvement réduit, le logo apparaît complet et le changement de vue est immédiat. Les [règles de mouvement](DESIGN.md#components) s’appliquent aussi aux menus et aux dialogues.
+
 ### Déclinaisons techniques
 
 Le bundle macOS utilise l’[icône ICNS du projet](src-tauri/icons/icon.icns). Les variantes de petite taille et les valeurs de construction ci-dessous servent de référence visuelle.

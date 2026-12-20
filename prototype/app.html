@@ -12,6 +12,18 @@
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
+  <div id="startup" role="status" data-tauri-drag-region="deep">
+    <svg viewBox="0 0 30 30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 7 15 22 26 7M7 7 15 14 23 7" opacity=".22"/>
+      <path class="startup-trace" pathLength="1" d="M4 7 15 22 26 7"/>
+      <path class="startup-trace" pathLength="1" d="M7 7 15 14 23 7"/>
+      <circle cx="15" cy="24" r="1.65" fill="currentColor" stroke="none"/>
+    </svg>
+    <strong>Vedr</strong>
+    <span id="startup-status">Ouverture de Vedr…</span>
+  </div>
+  <div id="repository-progress" role="progressbar" aria-label="Opération Git en cours" hidden></div>
+
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m6-14v14"/></symbol>
     <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 7v10m12-9a7 7 0 0 1-7 7H6"/></symbol>
@@ -144,7 +156,9 @@
         </div>
         <div class="hub-toolbar-actions">
           <button id="hub-new-workspace" type="button" class="button"><svg class="icon small" aria-hidden="true"><use href="#i-plus"/></svg><span>Workspace…</span></button>
-          <button id="hub-refresh" type="button" class="button">Actualiser</button>
+          <button id="hub-refresh" type="button" class="button">
+            <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
+            Actualiser</button>
           <button id="hub-open-folder" type="button" class="button">Ouvrir…</button>
           <button id="hub-clone" type="button" class="button">Cloner…</button>
         </div>

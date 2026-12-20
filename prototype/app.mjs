@@ -494,6 +494,7 @@ function updateRepositoryControls() {
   ]) {
     requiredElement("#" + id, "button").disabled = busy;
   }
+  requiredElement("#repository-progress", "div").hidden = !(state.opening || state.switching || state.worktreeOperation);
   fetchButton.setAttribute("aria-busy", String(state.fetching));
   requiredElement("#fetch-repository span", "span").textContent = state.fetching ? "Fetch…" : "Fetch";
   rewrite.updateControls();
@@ -591,7 +592,9 @@ async function openRepository(action = "choose_repository") {
       const saved = await repoHub.getState();
       if (saved?.openTabs.length) {
         let activeOpened = null;
-        for (const tab of saved.openTabs) {
+        for (const [index, tab] of saved.openTabs.entries()) {
+          requiredElement("#startup-status", "span").textContent =
+            `Restauration des onglets · ${String(index + 1)} sur ${String(saved.openTabs.length)}`;
           try {
             const res = await openPathInvoke("open_repository_path", { path: tab.path });
             if (res) {
@@ -1264,7 +1267,7 @@ function renderPager() {
   const message = visible.length ? "" : state.commits.length ? "Aucun commit affiché dans cette page pour les références sélectionnées." : "Ce dépôt ne contient aucun commit.";
   pager.innerHTML = (message ? '<span class="graph-message">' + esc(message) + '</span>' : "") +
     (before ? '<button class="button" data-page="first">Début de l’historique</button>' : "") +
-    (state.more ? '<button class="button" data-page="more"' + (state.loading ? " disabled" : "") + '>' +
+    (state.more ? '<button class="button" data-page="more"' + (state.loading ? ' disabled aria-busy="true"' : "") + '>' +
       (state.loading ? "Chargement…" : "Charger la suite") + '</button>' : "");
 }
 
@@ -1503,7 +1506,9 @@ function renderSearch() {
   requiredElement("#search-controls", "div").hidden = !active;
   requiredElement("#search-shortcut", "kbd").hidden = active;
   const hits = state.search?.hits.length || 0;
-  requiredElement("#search-count", "span").textContent = state.searching ? "…" :
+  const count = requiredElement("#search-count", "span");
+  count.setAttribute("aria-busy", String(state.searching));
+  count.textContent = state.searching ? "…" :
     state.match >= 0 ? String((state.match + 1)) + "/" + String(hits) :
       String((state.search?.total || 0)) + " rés.";
   requiredElement("#search-count", "span").title = state.solo ? "Recherche dans " + state.solo.name : state.filter === "focus" ? "Recherche dans la branche courante et la branche principale" : "Recherche dans l’historique accessible depuis toutes les références";
@@ -2414,7 +2419,7 @@ function renderInspector() {
 
 function renderDetail(forCentral = false) {
   if (state.worktreeOperation) return '<p class="inspect-note" role="status">' + state.worktreeOperation + '</p>';
-  if (state.inspectorBusy) return '<p class="inspect-note" role="status">Lecture Git en cours…</p>';
+  if (state.inspectorBusy) return '<p class="inspect-note loading-note" role="status">Lecture Git en cours…</p>';
   const detail = state.detail;
   if (detail && typeof detail === "object" && "error" in detail) return '<p class="inspect-note" role="alert">' + esc(detail.error) + '</p>';
   const file = currentFile();
@@ -3561,6 +3566,12 @@ $("#opt-graph-depth")?.addEventListener("change", (event) => {
   });
 }
 
+function finishStartup() {
+  const splash = requiredElement("#startup", "div");
+  splash.inert = true;
+  splash.classList.add("ready");
+}
+
 queryInput.disabled = true;
 if (invoke) {
   invoke("app_env").then((env) => {
@@ -3572,8 +3583,9 @@ if (invoke) {
   }).catch(() => {});
   profiles.load().catch(showMessage);
   settingsCtrl.load().catch(showMessage);
-  openRepository("startup_repository").catch(showMessage);
+  openRepository("startup_repository").catch(showMessage).finally(finishStartup);
 } else {
+  finishStartup();
   requiredElement("#welcome-open", "button").disabled = requiredElement("#open-repository", "button").disabled = true;
   requiredElement("#welcome p", "p").textContent = "Cette interface est intégrée à Vedr.app. Lancez l’application macOS pour ouvrir ou cloner un dépôt Git.";
 }

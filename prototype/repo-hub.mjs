@@ -50,9 +50,12 @@ export function createRepoHub({
     onStatus(String(error));
   }
 
+  let pendingRefreshes = 0;
   async function refresh(force = false) {
     if (!invoke) return;
     const openPaths = tabs.tabs.map((t) => t.path);
+    pendingRefreshes++;
+    sectionsEl?.setAttribute("aria-busy", "true");
     try {
       const data = await workspaceCall("hubSnapshot", {
         openPaths,
@@ -71,6 +74,8 @@ export function createRepoHub({
       render();
     } catch (error) {
       onStatus("Impossible de charger Repository Management : " + String(error));
+    } finally {
+      if (--pendingRefreshes === 0) sectionsEl?.removeAttribute("aria-busy");
     }
   }
 

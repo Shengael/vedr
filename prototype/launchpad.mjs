@@ -543,7 +543,7 @@ export function createLaunchpadController({
 
     let body;
     if (loading && !feed) {
-      body = '<p class="inspect-note">Chargement du Launchpad…</p>';
+      body = '<p class="inspect-note loading-note" role="status">Chargement du Launchpad…</p>';
     } else if (activeTab === "mrs") {
       const priorityHtml = [
         renderGroup("ready", "Ready to Merge", g.readyToMerge, { allowMerge: true }),
@@ -695,7 +695,7 @@ export function createLaunchpadController({
       esc(textFilter) +
       '">' +
       '<button type="button" class="button" data-lp-refresh' +
-      (loading ? " disabled" : "") +
+      (loading ? ' disabled aria-busy="true"' : "") +
       ">" +
       (loading ? "Actualisation…" : "Actualiser") +
       "</button></div></div>" +

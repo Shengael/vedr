@@ -28,8 +28,8 @@ globalThis.vedrNetworkScenario = async function (scenario, { check, capture, wel
   };
   const close = async () => {
     enable("#network-cancel").click();
-    await wait(() => !dialogOpen(), "Dialogue fermé");
-    await pause();
+    // The close event re-enables repository controls after dialog.open changes.
+    await wait(() => !dialogOpen() && enable("#open-repository"), "Dialogue fermé et commandes disponibles");
   };
   const openRemote = async (op, remote = "origin") => {
     await wait(() => enable("#" + op + "-branch"), op + " disponible");

@@ -4,16 +4,24 @@
 
 Vedr est un client Git de bureau natif pour macOS conçu pour explorer, comparer, modifier l’historique et piloter un parc multi-dépôts GitLab et GitHub au quotidien. Il ouvre les dépôts ordinaires, les worktrees liés et les dépôts nus. Le bundle local se construit et se teste sur Apple Silicon.
 
-- [Multi-dépôts, onglets et Launchpad](#multi-dépôts-onglets-et-launchpad) · [Graphe, inspecteur droit et diff plein écran](#graphe-inspecteur-droit-et-diff-plein-écran)
+- [Démarrage et chargement](#démarrage-et-chargement) · [Multi-dépôts, onglets et Launchpad](#multi-dépôts-onglets-et-launchpad) · [Graphe, inspecteur droit et diff plein écran](#graphe-inspecteur-droit-et-diff-plein-écran)
 - [Branches, worktrees et conflits](#branches-worktrees-et-conflits) · [Modifications locales, index et stashs](#examiner-les-modifications-locales)
 - [Réécriture et squash](#réécrire-lhistorique-et-squash) · [Profils, Préférences, OAuth et clonage](#profils-préférences-oauth-et-clonage)
 - [Terminal intégré, Activity Logs et outils avancés](#terminal-intégré-activity-logs-et-outils-avancés) · [Points d’entrée du code](#points-dentrée-du-code) · [Construire et vérifier](#construire-et-vérifier)
 
 Le [périmètre produit](PRODUCT.md) décrit les usages livrés, le [plan de route](ROADMAP.md) synthétise l’architecture des 5 jalons réalisés, la [charte illustrée](charte_graphique_vedr.md) présente l’identité de marque et les parcours, le [système de design](DESIGN.md) précise les tokens et composants, l’[inventaire GitKraken](gitkraken.md) évalue la parité fonctionnelle et [AGENTS.md](AGENTS.md) rassemble les conventions techniques du dépôt.
 
-## Multi-dépôts, onglets et Launchpad
+## Démarrage et chargement
 
 Après avoir [construit l’application](#construire-et-vérifier), ouvrir `dist/Vedr.app` (prod) ou `dist/Vedr Dev.app` (dev) dans le Finder.
+
+Le « V » de Vedr apparaît pendant l’ouverture de la session. Si Vedr restaure plusieurs onglets, le compteur indique celui en cours de traitement. Vedr ignore les dépôts devenus indisponibles et affiche *Repository Management* si aucun onglet ne peut être restauré. L’écran de démarrage n’impose aucune durée minimale.
+
+Une fine barre en haut de la fenêtre signale l’ouverture d’un dépôt, un changement de branche ou une opération sur les fichiers de travail. Elle indique une activité en cours, sans estimer le temps restant. Pour un *Fetch*, une lecture de diff ou une actualisation du Launchpad, l’indicateur apparaît directement dans la commande ou la vue concernée.
+
+Avec **Réduire les animations** activé dans macOS, les indicateurs restent statiques et les vues changent sans transition.
+
+## Multi-dépôts, onglets et Launchpad
 
 - **Barre de titre intégrée & onglets.** La barre d’onglets intègre la barre macOS (`Overlay`) : glisser la barre pour déplacer la fenêtre, double-cliquer sur les zones libres pour zoomer/centrer sur tout l’écran. Chaque dépôt ou worktree s’ouvre dans son onglet dédié (icône distincte pour les worktrees, pastille WIP, glisser-déposer, `⌘1`–`⌘9`, `⌘T` nouvel onglet / *Repository Management*, `⌘W` fermer l’onglet).
 - **Sélecteur rapide & *Repository Management*.** Cliquer sur le nom du dépôt dans la barre ouvre un sélecteur filtrable listant uniquement les **dépôts principaux** (ouverts, récents, favoris, workspaces), en excluant les worktrees liés et en purgeant automatiquement les dossiers supprimés ; `⌘O` ouvre le sélecteur Finder natif. Le hub *Repository Management* (`+` ou `⌘T`) regroupe *Dépôts ouverts*, *Favoris*, *Récents*, *Tous les dépôts* et les **Workspaces locaux**, avec recherche, branche courante, compteurs `↑ / ↓`, résumé WIP et actions groupées (*Fetch all*, *Pull all (FF)*, *Fermer les onglets*). Un worker Rust borné (4 workers, cache 12 s, mise en pause hors focus) rafraîchit les indicateurs en arrière-plan.
@@ -164,8 +172,14 @@ Le paquet interdit `unsafe_code` par défaut. Les exceptions locales couvrent le
 ./scripts/build-macos.sh debug  # dist/Vedr Debug.app (app.vedr.client.dev, non optimisé)
 ```
 
+Pour reconstruire les deux applications optimisées après une modification de l’interface, lancer les compilations à la suite. Elles utilisent le même exécutable intermédiaire avant de le copier dans leurs bundles respectifs.
+
+```sh
+./scripts/build-macos.sh dev && ./scripts/build-macos.sh prod
+```
+
 - **Prod** stocke sa configuration dans `~/Library/Application Support/app.vedr.client/` et ses secrets dans le service Keychain `app.vedr.client`.
-- **Dev / Debug** (feature Cargo `dev-env` ou `VEDR_ENV=dev`) utilise `app.vedr.client.dev` (configuration + Keychain séparés) afin de ne jamais mélanger les essais de développement avec l’application utilisée au quotidien.
+- **Dev et Debug** partagent le dossier `~/Library/Application Support/app.vedr.client.dev/` et le service Keychain `app.vedr.client.dev`. Les deux builds activent la fonctionnalité Cargo `dev-env`.
 - **Test** (`VEDR_ENV=test`, `VEDR_CONFIG_DIR`, `VEDR_TEST_KEYCHAIN_DIR`) isole entièrement la configuration et le trousseau dans un dossier temporaire éphémère.
 
 ### Suites de tests

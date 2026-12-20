@@ -104,3 +104,20 @@ button { cursor: pointer; }
   color: var(--danger-text);
 }
 button.is-danger:not(:disabled) { color: var(--danger-text); }
+
+/* Motion is opt-in. Keyboard focus and virtualized rows stay immediate. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --ease-out: cubic-bezier(.2, .75, .25, 1); }
+
+  :where(.button, .icon-button, .repo-tab, .tab-pinned, .ui-field, .search) {
+    transition: background-color 110ms, border-color 110ms, color 110ms;
+  }
+
+  .vedr-dialog[open] { animation: dialog-enter 160ms var(--ease-out); }
+  .vedr-dialog[open]::backdrop { animation: fade-in 130ms ease-out; }
+  .filter-options { animation: flyout-enter 120ms var(--ease-out); }
+}
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes dialog-enter { from { opacity: 0; scale: .985; } }
+@keyframes flyout-enter { from { opacity: 0; translate: 0 -3px; } }

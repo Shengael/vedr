@@ -83,6 +83,8 @@ Les boutons standards et champs utilisent un rayon de `5 px`, les badges du grap
 
 ## Components
 
+- **Mouvement et attente.** Le tracé du V accompagne la restauration des onglets sans durée minimale. Les transitions des commandes, menus et vues durent de 110 à 170 ms. Le graphe conserve ses lignes fixes au défilement. Les indicateurs suivent les opérations en cours et restent statiques quand macOS réduit les animations.
+
 Pour une action avec libellé, utiliser `.button`. Ajouter `.button-primary` pour l’action principale ou `.danger` pour une action destructive. Un bouton réduit à une icône utilise `.icon-button` avec un nom accessible. Les champs et dialogues s’appuient sur `.ui-field` et `.vedr-dialog`.
 
 Lors d’un changement de palette, vérifier le focus clavier, les états sélectionnés et désactivés et la distinction entre ajouts et suppressions. Le [sélecteur](prototype/settings.mjs) applique le thème au document via `data-theme`. Une valeur inconnue revient au thème Vedr.
