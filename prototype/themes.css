@@ -1,0 +1,213 @@
+/* Theme palettes. The Vedr palette is the CSS fallback for the standalone demo. */
+:root {
+  color-scheme: dark;
+  --canvas: #0d0f12;
+  --panel: #14171d;
+  --hover: #1d222b;
+  --selected: #263445;
+  --border: #272d38;
+  --text: #f1f5f9;
+  --muted: #8b95a5;
+  --amber: #f59e0b;
+  --teal: #2dd4bf;
+  --add: #22c55e;
+  --delete: #ef4444;
+  --lane-main: #38bdf8;
+  --lane-fix: #a78bfa;
+  --lane-refresh: #34d399;
+  --lane-perf: #fb7185;
+  --lane-docs: #8b95a5;
+
+  --shadow: rgb(0 0 0 / 55%);
+  --on-head: #0d0f12;
+  --avatar-text: #ffffff;
+  --console-surface: #0a0c0f;
+  --console-text: #e2e8f0;
+  --text-subtle: color-mix(in srgb, var(--text) 75%, var(--muted));
+  --scroll-thumb: color-mix(in srgb, var(--muted) 32%, var(--panel));
+  --border-subtle: color-mix(in srgb, var(--border) 62%, var(--canvas));
+  --border-strong: color-mix(in srgb, var(--border) 70%, var(--muted));
+  --border-selected: color-mix(in srgb, var(--selected) 78%, var(--muted));
+  --border-emphasis: color-mix(in srgb, var(--border) 43%, var(--muted));
+  --selection-marker: color-mix(in srgb, var(--text) 70%, var(--lane-main));
+  --ref-text: color-mix(in srgb, var(--text) 84%, var(--lane-main));
+  --ref-border: color-mix(in srgb, var(--border) 82%, var(--lane-main));
+  --ref-surface: color-mix(in srgb, var(--panel) 93%, var(--lane-main));
+  --head-text: color-mix(in srgb, var(--text) 52%, var(--amber));
+  --head-border: color-mix(in srgb, var(--border) 62%, var(--amber));
+  --head-surface: color-mix(in srgb, var(--panel) 90%, var(--amber));
+  --pinned-text: color-mix(in srgb, var(--text) 68%, var(--lane-main));
+  --pinned-border: color-mix(in srgb, var(--border) 76%, var(--lane-main));
+  --pinned-surface: color-mix(in srgb, var(--panel) 90%, var(--lane-main));
+  --tag-text: color-mix(in srgb, var(--text) 65%, var(--lane-fix));
+  --tag-border: color-mix(in srgb, var(--border) 76%, var(--lane-fix));
+  --tag-surface: color-mix(in srgb, var(--panel) 87%, var(--lane-fix));
+  --match-text: color-mix(in srgb, var(--text) 72%, var(--teal));
+  --success-text: color-mix(in srgb, var(--text) 50%, var(--add));
+  --danger-text: color-mix(in srgb, var(--text) 62%, var(--delete));
+  --syntax-keyword: color-mix(in srgb, var(--text) 38%, var(--lane-fix));
+  --syntax-function: color-mix(in srgb, var(--text) 47%, var(--lane-main));
+}
+
+:root[data-theme="neutral-light"],
+:root[data-theme="chat-light"],
+:root[data-theme="grove-light"],
+:root[data-theme="ocean-light"],
+:root[data-theme="ember-light"],
+:root[data-theme="iris-light"] {
+  color-scheme: light;
+  --shadow: rgb(31 39 52 / 25%);
+  --on-head: #ffffff;
+  --amber: #8c4e0b;
+  --add: #23804b;
+  --delete: #af2c36;
+  --lane-main: #17637f;
+  --lane-fix: #6a4297;
+  --lane-refresh: #18764d;
+  --lane-perf: #a33359;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="neutral-dark"] {
+  --canvas: #171719;
+  --panel: #202023;
+  --hover: #2a2a2e;
+  --selected: #34343c;
+  --border: #333338;
+  --text: #f2f2f4;
+  --muted: #a4a4ad;
+  --teal: #afb9e8;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="neutral-light"] {
+  --canvas: #f5f5f7;
+  --panel: #ffffff;
+  --hover: #ececf0;
+  --selected: #dfdfeb;
+  --border: #d6d6de;
+  --text: #23232b;
+  --muted: #575763;
+  --teal: #495783;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="chat-dark"] {
+  --canvas: #161817;
+  --panel: #1f2220;
+  --hover: #29312c;
+  --selected: #2b4035;
+  --border: #303732;
+  --text: #eef4f0;
+  --muted: #a1ada5;
+  --teal: #77d4ab;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="chat-light"] {
+  --canvas: #f5f8f6;
+  --panel: #ffffff;
+  --hover: #e8f0eb;
+  --selected: #dcece2;
+  --border: #d4e1d8;
+  --text: #1d2b24;
+  --muted: #4e6256;
+  --teal: #246949;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="grove-dark"] {
+  --canvas: #131a15;
+  --panel: #1a241d;
+  --hover: #253127;
+  --selected: #304233;
+  --border: #324438;
+  --text: #edf3e7;
+  --muted: #9fb29e;
+  --teal: #b6d77d;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="grove-light"] {
+  --canvas: #f2f6ec;
+  --panel: #fcfff8;
+  --hover: #e7efde;
+  --selected: #dceace;
+  --border: #d4e0c9;
+  --text: #243120;
+  --muted: #526448;
+  --teal: #456523;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="ocean-dark"] {
+  --canvas: #101922;
+  --panel: #172331;
+  --hover: #203144;
+  --selected: #293e55;
+  --border: #2c4056;
+  --text: #edf5fb;
+  --muted: #9daec2;
+  --teal: #7bd5f7;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="ocean-light"] {
+  --canvas: #eef5fa;
+  --panel: #fcfeff;
+  --hover: #e3eef7;
+  --selected: #d9e8f4;
+  --border: #d0deea;
+  --text: #1b2b3c;
+  --muted: #495e74;
+  --teal: #215e83;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="ember-dark"] {
+  --canvas: #201715;
+  --panel: #291e1a;
+  --hover: #392923;
+  --selected: #493128;
+  --border: #48362e;
+  --text: #f7f0eb;
+  --muted: #bca69b;
+  --teal: #ffb187;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="ember-light"] {
+  --canvas: #faf3ee;
+  --panel: #fffbf7;
+  --hover: #f5e7db;
+  --selected: #f3dfd1;
+  --border: #e7d7cd;
+  --text: #35241e;
+  --muted: #6c5347;
+  --teal: #8a462c;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="iris-dark"] {
+  --canvas: #1b1624;
+  --panel: #241e2e;
+  --hover: #322941;
+  --selected: #413253;
+  --border: #40334f;
+  --text: #f4eff9;
+  --muted: #b2a2c2;
+  --teal: #c9a6f4;
+  --lane-docs: var(--muted);
+}
+
+:root[data-theme="iris-light"] {
+  --canvas: #f7f2fb;
+  --panel: #fffcff;
+  --hover: #f0e8f7;
+  --selected: #ebdcf4;
+  --border: #e1d5eb;
+  --text: #30243b;
+  --muted: #635171;
+  --teal: #724397;
+  --lane-docs: var(--muted);
+}

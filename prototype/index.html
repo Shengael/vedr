@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Vedr — Historique de transit-api</title>
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="design-system.css">
+  <link rel="stylesheet" href="vedr.css">
+  <script defer src="vedr.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 7v10m12-9a7 7 0 0 1-7 7H6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-diff" viewBox="0 0 24 24"><path d="M9 3H5v18h14v-5M9 3l6 6m-6-6v6h6m-6 5h4m-2-2v4m5-4h5m-2.5-2.5v5"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M8 5H5v14h3m8-14h3v14h-3M9 12h6"/><path d="m13 10 2 2-2 2"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="m14 3 7 7-4 1-3 3v3l-2 2-7-7 2-2h3l3-3zM5 19l4-4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h7l5 5v13H6zM13 3v6h5"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="1"/></symbol>
+  </svg>
+
+  <header class="app-bar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 30 30" aria-hidden="true"><path d="m4 7 11 15L26 7M7 7l8 7 8-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="24" r="1.65" fill="currentColor"/></svg>
+      <span>vedr</span>
+    </div>
+    <div class="repo-context">
+      <span class="repo"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>transit-api</span>
+      <span class="worktree" title="Worktree correctif-session"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg><span>correctif-session</span></span>
+    </div>
+    <div class="search">
+      <label class="sr-only" for="query">Rechercher un commit par message, auteur ou SHA</label>
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="query" type="search" placeholder="Rechercher un commit…" autocomplete="off">
+      <div id="search-controls" hidden>
+        <span id="search-count" role="status"></span>
+        <button id="previous-match" class="icon-button" aria-label="Résultat précédent"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></button>
+        <button id="next-match" class="icon-button" aria-label="Résultat suivant"><svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg></button>
+      </div>
+      <kbd id="search-shortcut">⌘ F</kbd>
+    </div>
+    <span class="demo-label">Dépôt de démonstration</span>
+  </header>
+
+  <main class="workspace" aria-label="Historique Git">
+    <section class="graph" aria-labelledby="graph-title">
+      <header class="graph-toolbar">
+        <h1 id="graph-title">Historique</h1>
+        <div class="graph-actions">
+          <div class="filter">
+            <button id="filter-button" class="button" aria-expanded="false" aria-controls="filter-options"><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg><span>Toutes les références</span><svg class="icon small" aria-hidden="true"><use href="#i-chev"/></svg></button>
+            <div id="filter-options" class="filter-options" hidden>
+              <button data-filter="all" aria-pressed="true">Toutes les références</button>
+              <button data-filter="focus" aria-pressed="false">main et correctif-session</button>
+            </div>
+          </div>
+          <button id="compare-button" class="button compare-button"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span>Comparer A/B</span></button>
+        </div>
+      </header>
+      <div class="column-bar row-layout" aria-hidden="true">
+        <span class="graph-label">Graphe</span><span>Commit</span><span>Auteur</span><span>Date</span><span>SHA</span>
+      </div>
+      <div id="graph-scroll" class="graph-scroll">
+        <div id="graph-content" class="graph-content">
+          <svg id="commit-lanes" class="commit-lanes" aria-hidden="true"></svg>
+          <ol id="commit-list" class="commit-list" aria-label="Commits"></ol>
+        </div>
+      </div>
+    </section>
+    <section id="inspector" class="inspector" aria-label="Inspecteur Git" hidden></section>
+  </main>
+
+  <footer class="status-bar">
+    <div class="status-items">
+      <span id="commit-count"></span>
+      <span id="pinned"><svg class="icon small" aria-hidden="true"><use href="#i-pin"/></svg>main épinglée</span>
+    </div>
+    <span id="run-hint">Maj + clic pour comparer deux commits</span>
+  </footer>
+</body>
+</html>

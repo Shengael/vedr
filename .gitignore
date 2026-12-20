@@ -1,0 +1,13 @@
+src-tauri/target/
+.vedr-cache/
+dist/
+
+node_modules/
+.DS_Store
+.agents/
+.agents-state/
+.impeccable/
+graphify-out/
+src-tauri/gen/
+.env
+.env.*

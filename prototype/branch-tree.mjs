@@ -1,0 +1,76 @@
+/** @typedef {{name: string, kind: string}} BranchRef */
+/**
+ * @template {BranchRef} Ref
+ * @typedef {{name: string, key: string, folders: Map<string, BranchFolder<Ref>>, branches: Array<Ref & {label: string}>}} BranchFolder
+ */
+/** @typedef {{name: string, style: string, local?: boolean}} RefLabel */
+
+/**
+ * @template {BranchRef} Ref
+ * @param {string} name
+ * @param {string} key
+ * @returns {BranchFolder<Ref>}
+ */
+function folder(name, key) {
+  return { name, key, folders: new Map(), branches: [] };
+}
+
+/**
+ * @template {BranchRef} Ref
+ * @param {Ref[]} refs
+ */
+export function branchGroups(refs, query = "") {
+  const search = query.trim().toLowerCase();
+  /** @type {Array<BranchFolder<Ref> & {kind: string, total: number, count: number}>} */
+  const groups = [
+    { ...folder("Locales", "branch"), kind: "branch", total: 0, count: 0 },
+    { ...folder("Distantes", "remote"), kind: "remote", total: 0, count: 0 },
+  ];
+  const byKind = new Map(groups.map((group) => [group.kind, group]));
+  const sorted = refs.slice().sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
+  for (const ref of sorted) {
+    const group = byKind.get(ref.kind);
+    if (!group) continue;
+    group.total++;
+    if (search && !ref.name.toLowerCase().includes(search)) continue;
+    group.count++;
+    const parts = ref.name.split("/");
+    const label = parts.pop() ?? "";
+    /** @type {BranchFolder<Ref>} */
+    let node = group;
+    for (const name of parts) {
+      let child = node.folders.get(name);
+      if (!child) {
+        child = folder(name, node.key + "/" + name);
+        node.folders.set(name, child);
+      }
+      node = child;
+    }
+    node.branches.push({ ...ref, label });
+  }
+  return groups;
+}
+
+/** @param {string | null | undefined} name */
+export function activeBranchFolders(name) {
+  const parts = name?.split("/") || [];
+  parts.pop();
+  return parts.map((_, index) => "branch/" + parts.slice(0, index + 1).join("/"));
+}
+
+/**
+ * @template {RefLabel} Label
+ * @param {Label[]} labels
+ */
+export function groupCoLocatedRefs(labels) {
+  /** @type {Array<Label & {remotes: string[]}>} */
+  const entries = labels.map((label) => ({ ...label, remotes: [] }));
+  const locals = new Map(entries.filter(({ local }) => local).map((label) => [label.name, label]));
+  return entries.filter((label) => {
+    if (label.style !== "remote") return true;
+    const local = locals.get(label.name.slice(label.name.indexOf("/") + 1));
+    if (!local) return true;
+    local.remotes.push(label.name);
+    return false;
+  });
+}

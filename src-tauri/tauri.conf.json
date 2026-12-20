@@ -1,0 +1,29 @@
+{
+  "productName": "Vedr",
+  "version": "0.1.0",
+  "identifier": "app.vedr.client",
+  "build": { "frontendDist": "../prototype" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main",
+      "url": "app.html",
+      "title": "Vedr",
+      "titleBarStyle": "Overlay",
+      "hiddenTitle": true,
+      "resizable": true,
+      "maximizable": true,
+      "minimizable": true,
+      "closable": true,
+      "center": true,
+      "width": 1280,
+      "height": 820,
+      "minWidth": 740,
+      "minHeight": 530
+    }],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:"
+    }
+  },
+  "bundle": { "active": true, "targets": ["app"], "icon": ["icons/icon.icns"] }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "vedr",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "26.15.1",
+    "npm": "12.2.3"
+  },
+  "packageManager": "npm@12.2.3",
+  "scripts": {
+    "typecheck": "node node_modules/typescript-check/bin/tsc --noEmit --pretty false",
+    "lint": "eslint prototype --max-warnings 0",
+    "check:frontend": "npm run typecheck && npm run lint",
+    "typecheck:raw": "npm run typecheck",
+    "lint:raw": "npm run lint"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "typescript": "6.0.3",
+    "typescript-check": "npm:typescript@7.1.2",
+    "typescript-eslint": "8.76.0"
+  }
+}
