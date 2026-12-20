@@ -81,14 +81,14 @@ export function createRepoHub({
 
   function show() {
     visible = true;
+    document.body.dataset.activeView = "hub";
     if (container) container.hidden = false;
-    const welcomeEl = $("#welcome");
-    if (welcomeEl) welcomeEl.hidden = false;
     $("#repository-view")?.setAttribute("hidden", "");
     $("#launchpad-view")?.setAttribute("hidden", "");
     $("#settings-view")?.setAttribute("hidden", "");
     void refresh(false);
     searchInput?.focus();
+    window.dispatchEvent(new CustomEvent("vedr:view-changed", { detail: { view: "hub" } }));
   }
 
   function hide() {
@@ -156,8 +156,6 @@ export function createRepoHub({
       "</button>" +
       '<button type="button" class="hub-repo-open" data-hub-open="' +
       esc(summary.path) +
-      '" title="' +
-      esc(summary.path) +
       '">' +
       icon(summary.isWorktree ? "worktree" : "folder", true) +
       '<span class="hub-repo-ident">' +
@@ -165,7 +163,9 @@ export function createRepoHub({
       esc(summary.name) +
       (summary.isWorktree ? ' <span class="repo-tab-wt-badge">WT</span>' : "") +
       "</strong>" +
-      '<span class="hub-repo-group">' +
+      '<span class="hub-repo-group" title="' +
+      esc(summary.path) +
+      '">' +
       esc(summary.group || summary.path) +
       "</span>" +
       "</span>" +
@@ -193,7 +193,9 @@ export function createRepoHub({
     const actionsHtml = actions
       .map(
         (act) =>
-          '<button type="button" class="button hub-batch-btn" data-hub-batch="' +
+          '<button type="button" class="button hub-batch-btn' +
+          (act.kind === "deleteWs" ? " danger" : "") +
+          '" data-hub-batch="' +
           esc(act.kind) +
           '" data-hub-section="' +
           esc(id) +
@@ -261,8 +263,8 @@ export function createRepoHub({
           title: "Dépôts ouverts",
           paths: openPaths,
           actions: [
-            { kind: "fetch", label: "Fetch all" },
-            { kind: "pull", label: "Pull all (FF)" },
+            { kind: "fetch", label: "Tout fetch" },
+            { kind: "pull", label: "Tout pull (FF)" },
             { kind: "closeAll", label: "Fermer les onglets" },
           ],
           open: true,
@@ -282,8 +284,8 @@ export function createRepoHub({
           paths: wsPaths,
           workspaceId: ws.id,
           actions: [
-            { kind: "fetch", label: "Fetch all" },
-            { kind: "pull", label: "Pull all (FF)" },
+            { kind: "fetch", label: "Tout fetch" },
+            { kind: "pull", label: "Tout pull (FF)" },
             { kind: "deleteWs", label: "Supprimer" },
           ],
           open: true,
@@ -297,7 +299,7 @@ export function createRepoHub({
           id: "favorites",
           title: "Favoris",
           paths: state.favorites,
-          actions: [{ kind: "fetch", label: "Fetch all" }],
+          actions: [{ kind: "fetch", label: "Tout fetch" }],
           open: true,
         })
       );
@@ -328,20 +330,44 @@ export function createRepoHub({
     sectionsEl.innerHTML = blocks.filter(Boolean).join("");
     const welcomeEl = $("#welcome");
     if (welcomeEl) {
-      welcomeEl.classList.toggle("is-compact", allPaths.length > 0);
+      const hasReposOrWs = allPaths.length > 0 || workspaces.length > 0;
+      welcomeEl.hidden = hasReposOrWs;
+      welcomeEl.classList.toggle("is-compact", hasReposOrWs);
     }
+    window.dispatchEvent(new CustomEvent("vedr:hub-summary", {
+      detail: { repos: allPaths.length, workspaces: workspaces.length },
+    }));
   }
 
-  /** @param {string} kind @param {string} sectionId @param {string | undefined} wsId */
-  async function runBatch(kind, sectionId, wsId) {
+  /** @type {string | null} */
+  let armedDeleteWsId = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let armedDeleteWsTimer = null;
+
+  /** @param {string} kind @param {string} sectionId @param {string | undefined} wsId @param {HTMLElement | null} [trigger] */
+  async function runBatch(kind, sectionId, wsId, trigger = null) {
     if (kind === "closeAll") {
       await tabs.closeAllTabs();
       await refresh(false);
       return;
     }
     if (kind === "deleteWs" && wsId) {
+      if (armedDeleteWsId !== wsId) {
+        armedDeleteWsId = wsId;
+        if (armedDeleteWsTimer) clearTimeout(armedDeleteWsTimer);
+        if (trigger) trigger.textContent = "Confirmer ?";
+        onStatus("Cliquez à nouveau sur « Confirmer ? » pour retirer ce Workspace (les fichiers locaux restent intacts).");
+        armedDeleteWsTimer = setTimeout(() => {
+          armedDeleteWsId = null;
+          if (trigger && trigger.isConnected) trigger.textContent = "Supprimer";
+        }, 4500);
+        return;
+      }
+      armedDeleteWsId = null;
+      if (armedDeleteWsTimer) clearTimeout(armedDeleteWsTimer);
       await workspaceCall("deleteWorkspace", { id: wsId });
       await refresh(false);
+      onStatus("Workspace retiré de Vedr (fichiers locaux conservés).");
       return;
     }
     const paths = pathsForSection(sectionId);
@@ -412,6 +438,7 @@ export function createRepoHub({
   });
 
   $("#ws-cancel")?.addEventListener("click", () => { wsDialog?.close(); });
+  wsDialog?.querySelector("[data-ws-close]")?.addEventListener("click", () => { wsDialog.close(); });
 
   wsDialog?.querySelector("form")?.addEventListener("submit", (event) => {
     void (async () => {
@@ -441,7 +468,7 @@ export function createRepoHub({
       if (batchBtn?.dataset.hubBatch && batchBtn.dataset.hubSection) {
         event.preventDefault();
         event.stopPropagation();
-        await runBatch(batchBtn.dataset.hubBatch, batchBtn.dataset.hubSection, batchBtn.dataset.wsId);
+        await runBatch(batchBtn.dataset.hubBatch, batchBtn.dataset.hubSection, batchBtn.dataset.wsId, batchBtn);
         return;
       }
       const favBtn = closestControl(event, "[data-hub-fav]");

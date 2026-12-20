@@ -548,10 +548,11 @@ export function createTerminalController({ $, esc, icon, invoke, getCwd, onStatu
       )
       .join("");
     dock.innerHTML =
+      '<div class="terminal-resize-handle" role="separator" aria-orientation="horizontal" aria-label="Redimensionner le terminal" tabindex="0"></div>' +
       '<header class="terminal-head">' +
       '<div class="term-tabs">' +
       tabsHtml +
-      '<button type="button" class="icon-button" data-term-new title="Nouvel onglet terminal">' +
+      '<button type="button" class="icon-button" data-term-new aria-label="Nouvel onglet terminal" title="Nouvel onglet terminal">' +
       icon("plus", true) +
       "</button></div>" +
       '<span class="term-cwd" title="' +
@@ -559,7 +560,9 @@ export function createTerminalController({ $, esc, icon, invoke, getCwd, onStatu
       '">' +
       esc(cur?.cwd || "") +
       "</span>" +
-      '<button type="button" class="icon-button" data-term-clear title="Effacer l’affichage">⌫</button>' +
+      '<button type="button" class="icon-button" data-term-clear aria-label="Effacer le terminal" title="Effacer l’affichage">' +
+      icon("clear", true) +
+      "</button>" +
       '<button type="button" class="icon-button" data-term-hide aria-label="Masquer le terminal">' +
       icon("close", true) +
       "</button></header>" +
@@ -567,13 +570,30 @@ export function createTerminalController({ $, esc, icon, invoke, getCwd, onStatu
       ansiToHtml(cur?.buffer || "") +
       "</pre>" +
       '<form id="terminal-cmd-form" class="terminal-input-row">' +
-      '<span class="term-prompt">$</span>' +
-      '<input id="terminal-input" type="text" placeholder="Saisir une commande (Entrée pour exécuter, Ctrl+C pour interrompre)…" autocomplete="off" spellcheck="false">' +
+      '<span class="term-prompt" aria-hidden="true">$</span>' +
+      '<input id="terminal-input" type="text" aria-label="Commande terminal" placeholder="Saisir une commande (Entrée pour exécuter, Ctrl+C pour interrompre)…" autocomplete="off" spellcheck="false">' +
       '<button type="button" class="button" data-term-sigint title="Envoyer Ctrl+C">^C</button>' +
       "</form>";
     const screen = dock.querySelector("#terminal-screen");
     if (screen) screen.scrollTop = screen.scrollHeight;
   }
+
+  dock?.addEventListener("pointerdown", (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest(".terminal-resize-handle")) return;
+    event.preventDefault();
+    const startY = event.clientY;
+    const startH = dock.getBoundingClientRect().height;
+    const onMove = (/** @type {PointerEvent} */ moveEv) => {
+      const nextH = Math.max(140, Math.min(Math.round(window.innerHeight * 0.65), Math.round(startH + (startY - moveEv.clientY))));
+      dock.style.flexBasis = String(nextH) + "px";
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
 
   dock?.addEventListener("click", (event) => {
     const btn = event.target instanceof Element ? event.target.closest("button") : null;

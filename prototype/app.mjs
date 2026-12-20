@@ -271,6 +271,7 @@ createLaunchpadController({
     repoHub.hide();
     requiredElement("#repository-view", "div").hidden = true;
     $("#launchpad-view")?.removeAttribute("hidden");
+    setActiveView("launchpad");
   },
   onStatus: showMessage,
   getActiveProfileId: () => profiles.activeProfile()?.id || null,
@@ -339,6 +340,7 @@ const tabs = createTabManager({
   },
   onOpenHub: () => {
     settingsCtrl.close(true);
+    setActiveView("hub");
     repoHub.show();
   },
   onOpenLaunchpad: () => {
@@ -347,6 +349,7 @@ const tabs = createTabManager({
     requiredElement("#repository-view", "div").hidden = true;
     const lp = requiredElement("#launchpad-view", "section");
     lp.hidden = false;
+    setActiveView("launchpad");
     window.dispatchEvent(new CustomEvent("vedr:open-launchpad"));
   },
   onPersist: (payload) => repoHub.saveTabs(payload),
@@ -361,11 +364,58 @@ const repoHub = createRepoHub({
   getActiveProfileId: () => window.__vedrActiveProfileId?.() || null,
 });
 
+/** @type {{ repos: number, workspaces: number }} */
+let hubSummary = { repos: 0, workspaces: 0 };
+/** @type {ReturnType<typeof setInterval> | null} */
+let autoFetchTimer = null;
+
+/** @param {"hub" | "launchpad" | "settings" | "repo"} view */
+function setActiveView(view) {
+  document.body.dataset.activeView = view;
+  const countEl = requiredElement("#commit-count", "span");
+  const pinEl = requiredElement("#pinned", "span");
+  if (view === "repo") {
+    if (state.repo) {
+      const shown = visible.filter((item) => item.id !== WIP).length;
+      countEl.textContent = String(shown) + (shown === 1 ? " commit affiché" : " commits affichés");
+      pinEl.hidden = !state.primary;
+    }
+  } else {
+    pinEl.hidden = true;
+    if (view === "hub") {
+      countEl.textContent = hubSummary.repos
+        ? String(hubSummary.repos) + (hubSummary.repos === 1 ? " dépôt" : " dépôts") +
+          (hubSummary.workspaces ? " · " + String(hubSummary.workspaces) + (hubSummary.workspaces === 1 ? " workspace" : " workspaces") : "")
+        : "Gestion des dépôts";
+    } else if (view === "launchpad") {
+      countEl.textContent = "Launchpad";
+    } else {
+      countEl.textContent = "Préférences";
+    }
+  }
+  renderHint();
+}
+
+window.addEventListener("vedr:hub-summary", (event) => {
+  const detail = /** @type {CustomEvent<{ repos: number, workspaces: number } | null>} */ (event).detail;
+  if (detail) hubSummary = detail;
+  if (document.body.dataset.activeView === "hub") setActiveView("hub");
+});
+window.addEventListener("vedr:view-changed", (event) => {
+  const detail = /** @type {CustomEvent<{ view?: "hub" | "launchpad" | "settings" | "repo" } | null>} */ (event).detail;
+  if (detail?.view) setActiveView(detail.view);
+});
+window.addEventListener("vedr:open-settings", (event) => {
+  const detail = /** @type {CustomEvent<{ section?: string } | null>} */ (event).detail;
+  void settingsCtrl.open(detail?.section || "general");
+});
+
 const settingsCtrl = createSettingsController({
   $, esc, icon, invoke, profiles,
   getRepo: () => state.repo,
   git,
   onSettingsChanged: (next) => {
+    const rootStyle = document.documentElement.style;
     if (next.externalEditor) {
       state.externalEditor = next.externalEditor;
       try { localStorage.setItem("vedr.editor", next.externalEditor); } catch { /* Continue with the active editor for this session. */ }
@@ -379,6 +429,48 @@ const settingsCtrl = createSettingsController({
       state.smartBranches = next.smartBranchVisibility;
       const box = requiredElement("#opt-smart-branches", "input");
       box.checked = next.smartBranchVisibility;
+    }
+    if (typeof next.compactRows === "boolean") {
+      document.documentElement.classList.toggle("is-compact", next.compactRows);
+    }
+    if (typeof next.editorFont === "string" && next.editorFont.trim()) {
+      const fontMap = {
+        "JetBrains Mono": '"JetBrains Mono", ui-monospace, monospace',
+        "SF Mono": '"SF Mono", ui-monospace, monospace',
+        Menlo: "Menlo, ui-monospace, monospace",
+        "Fira Code": '"Fira Code", "JetBrains Mono", ui-monospace, monospace',
+      };
+      const fontVal = fontMap[/** @type {keyof typeof fontMap} */ (next.editorFont)] || '"' + next.editorFont.replace(/"/g, "") + '", ui-monospace, monospace';
+      rootStyle.setProperty("--diff-font-family", fontVal);
+    }
+    if (typeof next.editorFontSize === "number" && next.editorFontSize >= 9 && next.editorFontSize <= 24) {
+      rootStyle.setProperty("--diff-font-size", String(next.editorFontSize) + "px");
+    }
+    if (typeof next.tabSize === "number" && next.tabSize >= 1 && next.tabSize <= 8) {
+      rootStyle.setProperty("--diff-tab-size", String(next.tabSize));
+    }
+    if (typeof next.syntaxHighlighting === "boolean") {
+      document.documentElement.classList.toggle("no-syntax-highlight", !next.syntaxHighlighting);
+    }
+    if (typeof next.showLineNumbers === "boolean") {
+      document.documentElement.classList.toggle("hide-line-numbers", !next.showLineNumbers);
+    }
+    if (typeof next.terminalFontSize === "number" && next.terminalFontSize >= 9 && next.terminalFontSize <= 24) {
+      rootStyle.setProperty("--terminal-font-size", String(next.terminalFontSize) + "px");
+    }
+    if (typeof next.autoFetchIntervalMinutes === "number") {
+      if (autoFetchTimer) {
+        clearInterval(autoFetchTimer);
+        autoFetchTimer = null;
+      }
+      if (next.autoFetchIntervalMinutes > 0 && invoke) {
+        const ms = Math.max(1, next.autoFetchIntervalMinutes) * 60_000;
+        autoFetchTimer = setInterval(() => {
+          if (state.session && !repositoryBusy() && !document.hidden) {
+            void invoke("fetch_repository", { session: state.session }).catch(() => {});
+          }
+        }, ms);
+      }
     }
     if (typeof next.initialCommitsInGraph === "number" && next.initialCommitsInGraph >= 100) {
       state.graphDepth = next.initialCommitsInGraph;
@@ -400,9 +492,12 @@ const settingsCtrl = createSettingsController({
     const view = tabs.activeView();
     if (view === "launchpad") {
       $("#launchpad-view")?.removeAttribute("hidden");
+      setActiveView("launchpad");
     } else if (state.repo && view && view !== "hub") {
       requiredElement("#repository-view", "div").hidden = false;
+      setActiveView("repo");
     } else {
+      setActiveView("hub");
       repoHub.show();
     }
   },
@@ -416,6 +511,7 @@ createRepoSwitcher({
   onViewAll: () => {
     tabs.setActiveView("hub");
     settingsCtrl.close(true);
+    setActiveView("hub");
     repoHub.show();
   },
   onChooseFolder: () => openRepository(),
@@ -438,6 +534,7 @@ window.addEventListener("vedr:app-menu", (event) => {
   } else if (action === "new-tab") {
     tabs.setActiveView("hub");
     settingsCtrl.close(true);
+    setActiveView("hub");
     repoHub.show();
   } else if (action === "clone") {
     network.openClone();
@@ -452,6 +549,7 @@ window.addEventListener("vedr:app-menu", (event) => {
     repoHub.hide();
     requiredElement("#repository-view", "div").hidden = true;
     $("#launchpad-view")?.removeAttribute("hidden");
+    setActiveView("launchpad");
     window.dispatchEvent(new CustomEvent("vedr:open-launchpad"));
   } else if (action === "refresh" && state.repo) {
     void openRepository("refresh_repository");
@@ -691,6 +789,7 @@ function loadRepository({ session, repo }, { keepRewrite = true, fromTab = false
   requiredElement("#repository-actions", "div").hidden = false;
   requiredElement("#welcome", "section").hidden = true;
   requiredElement("#repository-view", "div").hidden = false;
+  setActiveView("repo");
   notice.hidden = true;
   queryInput.value = "";
   queryInput.disabled = false;
@@ -1299,6 +1398,19 @@ function updateCompareAvailability() {
 }
 
 function renderHint() {
+  const activeView = document.body.dataset.activeView || "repo";
+  if (activeView === "hub") {
+    requiredElement("#run-hint", "span").textContent = "⌘O ouvrir un dossier · ⌘T nouvel onglet";
+    return;
+  }
+  if (activeView === "launchpad") {
+    requiredElement("#run-hint", "span").textContent = "Triage MR / PR, issues et WIPs locaux";
+    return;
+  }
+  if (activeView === "settings") {
+    requiredElement("#run-hint", "span").textContent = "Échap pour quitter les préférences";
+    return;
+  }
   if (rewrite.choosing) {
     requiredElement("#run-hint", "span").textContent = "Sélection dans le graphe pour l’opération en cours";
     return;
@@ -2383,7 +2495,7 @@ function renderInspector() {
   const commitOpsBtns = !wip && !stash && state.commit && state.repo?.hasWorktree ?
     '<button class="button" data-action="copy-forge-link" title="Copier le lien direct sur GitLab / GitHub">Lien Forge</button>' +
     '<button class="button" data-action="revert-commit" title="Annuler ce commit via git revert">Revert</button>' +
-    '<button class="button" data-action="reset-commit" title="Reset (soft/mixed/hard) vers ce commit">Reset…</button>' : "";
+    '<button class="button danger" data-action="reset-commit" title="Reset (soft/mixed/hard) vers ce commit">Reset…</button>' : "";
   const commitMetaHtml = !wip && !stash && state.commit ? (() => {
     const d = state.commitDetails;
     const author = d?.author || state.commit.author || "";
@@ -2519,6 +2631,9 @@ function renderCentralDiff() {
   const searchSel = hadSearchFocus ? [activeSearchInput.selectionStart, activeSearchInput.selectionEnd] : null;
   const prevScroll = centralDiff.querySelector(".central-diff-body")?.scrollTop || 0;
 
+  const selectableWip = directWip && file != null && typeof state.detail === "string" && canUpdateIndexSelection(file, state.detail);
+  const effectiveDiffMode = selectableWip ? "inline" : state.diffMode;
+
   centralDiff.innerHTML =
     '<header class="central-diff-toolbar">' +
       '<button type="button" class="icon-button" data-central-action="close" title="Fermer le diff et revenir au graphe (Échap)" aria-label="Revenir au graphe">' + icon("close") + '</button>' +
@@ -2528,34 +2643,36 @@ function renderCentralDiff() {
         '<code title="' + esc(displayId) + '">' + (directWip || stash ? esc(displayId) : endpointLabel(displayId)) + '</code>' +
       '</div>' +
       '<div class="segmented" role="group" aria-label="Vue Diff ou Fichier">' +
-        '<button type="button" data-diff-view-kind="diff" aria-pressed="' + String((state.diffViewKind === "diff")) + '">Diff View</button>' +
-        '<button type="button" data-diff-view-kind="file" aria-pressed="' + String((state.diffViewKind === "file")) + '">File View</button>' +
+        '<button type="button" data-diff-view-kind="diff" aria-pressed="' + String((state.diffViewKind === "diff")) + '">Diff</button>' +
+        '<button type="button" data-diff-view-kind="file" aria-pressed="' + String((state.diffViewKind === "file")) + '">Fichier</button>' +
       '</div>' +
       (state.tab === "Diff" && state.diffViewKind === "diff"
         ? '<div class="segmented" role="group" aria-label="Mode de diff">' +
-            '<button type="button" data-diff-mode="split" aria-pressed="' + String((state.diffMode === "split")) + '">Split</button>' +
-            '<button type="button" data-diff-mode="inline" aria-pressed="' + String((state.diffMode === "inline")) + '">Inline</button>' +
-            '<button type="button" data-diff-mode="hunk" aria-pressed="' + String((state.diffMode === "hunk")) + '">Hunk</button>' +
+            '<button type="button" data-diff-mode="split" aria-pressed="' + String((effectiveDiffMode === "split")) + '"' +
+              (selectableWip ? ' disabled title="Mode Split indisponible pendant l’indexation par ligne/bloc (mode Inline actif)"' : '') +
+            '>Split</button>' +
+            '<button type="button" data-diff-mode="inline" aria-pressed="' + String((effectiveDiffMode === "inline")) + '">Inline</button>' +
+            '<button type="button" data-diff-mode="hunk" aria-pressed="' + String((effectiveDiffMode === "hunk")) + '">Hunk</button>' +
           '</div>'
         : '') +
       '<div class="segmented tabs" role="group" aria-label="Analyse fichier">' +
-        '<button type="button" data-tab="Diff" data-central-tab="Diff" aria-pressed="' + String((state.tab === "Diff")) + '">Diff</button>' +
+        '<button type="button" data-tab="Diff" data-central-tab="Diff" aria-pressed="' + String((state.tab === "Diff")) + '">Changements</button>' +
         (!wip && !stash
-          ? '<button type="button" data-tab="Historique" data-central-tab="Historique" aria-pressed="' + String((state.tab === "Historique")) + '">History</button>' +
+          ? '<button type="button" data-tab="Historique" data-central-tab="Historique" aria-pressed="' + String((state.tab === "Historique")) + '">Historique</button>' +
             '<button type="button" data-tab="Blame" data-central-tab="Blame" aria-pressed="' + String((state.tab === "Blame")) + '">Blame</button>'
           : '') +
       '</div>' +
-      '<button type="button" class="icon-button" data-central-action="prev-hunk" title="Hunk précédent (⌥ ↑)" aria-label="Hunk précédent">' + icon("up", true) + '</button>' +
-      '<button type="button" class="icon-button" data-central-action="next-hunk" title="Hunk suivant (⌥ ↓)" aria-label="Hunk suivant">' + icon("chev", true) + '</button>' +
+      '<button type="button" class="icon-button" data-central-action="prev-hunk" title="Bloc précédent (⌥ ↑)" aria-label="Bloc précédent">' + icon("up", true) + '</button>' +
+      '<button type="button" class="icon-button" data-central-action="next-hunk" title="Bloc suivant (⌥ ↓)" aria-label="Bloc suivant">' + icon("chev", true) + '</button>' +
       '<label class="diff-search-inline">' + icon("search", true) +
-        '<input id="central-diff-search" type="search" placeholder="Chercher dans le diff…" value="' + esc(state.diffSearch) + '">' +
+        '<input id="central-diff-search" type="search" aria-label="Chercher dans le diff" placeholder="Chercher dans le diff…" value="' + esc(state.diffSearch) + '">' +
         (state.diffSearch ? '<span>' + String(state.diffMatchCount) + '</span>' : '') +
       '</label>' +
       '<button type="button" class="button" data-central-action="ignore-ws" aria-pressed="' + String(state.diffIgnoreWhitespace) + '" title="Masquer les changements d’espaces">Sans espaces</button>' +
       '<button type="button" class="button" data-central-action="expand-ctx" aria-pressed="' + String((state.diffContextLines > 3)) + '" title="Étendre le contexte">' +
         (state.diffContextLines <= 3 ? 'Contexte +20' : state.diffContextLines <= 20 ? 'Fichier complet' : 'Contexte 3') +
       '</button>' +
-      '<button type="button" class="button" data-central-action="word-wrap" aria-pressed="' + String(state.diffWordWrap) + '" title="Retour à la ligne">' + icon("wrap", true) + '</button>' +
+      '<button type="button" class="button" data-central-action="word-wrap" aria-label="Retour à la ligne" aria-pressed="' + String(state.diffWordWrap) + '" title="Retour à la ligne">' + icon("wrap", true) + '</button>' +
       (state.repo?.hasWorktree && file
         ? '<button type="button" class="button" data-central-action="open-editor" title="Éditer dans le dossier de travail">' + icon("external", true) + 'Éditer</button>'
         : '') +
@@ -3047,6 +3164,11 @@ document.addEventListener("keydown", (event) => {
   if (tabs.handleShortcut(event)) return;
   if (event.metaKey || event.ctrlKey) {
     const key = event.key.toLowerCase();
+    if (key === "/") {
+      event.preventDefault();
+      openShortcutsDialog();
+      return;
+    }
     if (key === ",") {
       event.preventDefault();
       if (settingsCtrl.isOpen()) settingsCtrl.close();
@@ -3116,13 +3238,18 @@ async function refreshWorktreesList() {
     listEl.innerHTML = entries.map((wt) =>
       '<div class="wt-row" data-wt-path="' + esc(wt.path) + '">' +
         '<button type="button" class="wt-open-btn" data-wt-open="' + esc(wt.path) + '" title="' + esc(wt.path) + '">' +
-          icon("worktree", true) +
-          '<strong>' + esc(wt.name) + (wt.isMain ? ' (principal)' : '') + (wt.locked ? ' 🔒' : '') + '</strong>' +
-          '<small>' + esc(wt.branch || (wt.isDetached ? "détaché" : "")) + '</small>' +
+          '<span class="wt-row-top">' +
+            icon("worktree", true) +
+            '<strong>' + esc(wt.name) + (wt.isMain ? ' (principal)' : '') + '</strong>' +
+            (wt.locked ? '<span class="wt-lock-indicator" aria-label="Verrouillé">' + icon("lock", true) + '</span>' : '') +
+          '</span>' +
+          '<small class="wt-row-branch">' + esc(wt.branch || (wt.isDetached ? "HEAD détachée" : "")) + '</small>' +
         '</button>' +
         (!wt.isMain
-          ? '<button type="button" class="icon-button" data-wt-lock="' + esc(wt.path) + '" data-locked="' + String(wt.locked) + '" title="' + (wt.locked ? "Déverrouiller" : "Verrouiller") + '">' + (wt.locked ? "🔓" : "🔒") + '</button>' +
-            '<button type="button" class="icon-button danger" data-wt-remove="' + esc(wt.path) + '" title="Supprimer le worktree">' + icon("trash", true) + '</button>'
+          ? '<div class="wt-row-actions">' +
+              '<button type="button" class="icon-button" data-wt-lock="' + esc(wt.path) + '" data-locked="' + String(wt.locked) + '" aria-label="' + (wt.locked ? "Déverrouiller le worktree" : "Verrouiller le worktree") + '" title="' + (wt.locked ? "Déverrouiller" : "Verrouiller") + '">' + icon(wt.locked ? "unlock" : "lock", true) + '</button>' +
+              '<button type="button" class="icon-button danger" data-wt-remove="' + esc(wt.path) + '" aria-label="Supprimer le worktree" title="Supprimer le worktree">' + icon("trash", true) + '</button>' +
+            '</div>'
           : '') +
       '</div>'
     ).join("") || '<p class="branch-empty">Aucun worktree.</p>';
@@ -3130,6 +3257,43 @@ async function refreshWorktreesList() {
     countEl.textContent = "0";
   }
 }
+
+function openShortcutsDialog() {
+  const dlg = $("#shortcuts-dialog");
+  if (!(dlg instanceof HTMLDialogElement)) return;
+  if (dlg.open) {
+    dlg.close();
+    return;
+  }
+  const shortcuts = [
+    ["⌘ T", "Ouvrir un nouvel onglet / Gestion des dépôts"],
+    ["⌘ W", "Fermer l’onglet courant"],
+    ["⌘ 1 – 9", "Basculer vers l’onglet 1 à 9"],
+    ["⌘ O", "Ouvrir un dossier Git local"],
+    ["⌘ F", "Rechercher dans le graphe ou le diff ouvert"],
+    ["⌘ R", "Actualiser le dépôt courant"],
+    ["⌘ Z / ⇧ ⌘ Z", "Annuler / Rétablir la dernière opération Git"],
+    ["Ctrl + `", "Afficher ou masquer le terminal intégré"],
+    ["⌘ ,", "Ouvrir les Préférences"],
+    ["Maj + clic", "Comparer deux commits (A / B)"],
+    ["⌥ ↑ / ⌥ ↓", "Aller au bloc précédent / suivant dans le diff"],
+    ["1 / 2 / 3 / 4", "Choisir la résolution d’un conflit actif"],
+    ["Échap", "Fermer le diff plein écran, un menu ou les Préférences"],
+  ];
+  dlg.innerHTML =
+    '<div class="pm-header"><h2>Raccourcis clavier</h2><button type="button" class="icon-button" data-shortcuts-close aria-label="Fermer">' +
+    icon("close") +
+    "</button></div>" +
+    '<div class="shortcuts-list">' +
+    shortcuts
+      .map(([k, d]) => '<div class="shortcut-row"><span>' + esc(d) + "</span><kbd>" + esc(k) + "</kbd></div>")
+      .join("") +
+    "</div>";
+  dlg.showModal();
+  dlg.querySelector("[data-shortcuts-close]")?.addEventListener("click", () => { dlg.close(); });
+}
+
+$("#shortcuts-btn")?.addEventListener("click", openShortcutsDialog);
 
 async function refreshUndoStatus() {
   const undoBtn = requiredElement("#undo-op-btn", "button");
@@ -3173,12 +3337,23 @@ async function runBranchGitOp(action, params) {
 
 function openCreateBranchDialog() {
   if (!state.repo) return;
+  const selectedCommit = state.selected && state.selected !== WIP
+    ? state.commits.find((c) => c.id === state.selected)
+    : null;
+  const defaultStart =
+    state.selected && state.selected !== WIP && state.selected !== state.repo.head
+      ? shortId(state.selected)
+      : (state.repo.branch || shortId(state.repo.head) || "HEAD");
+  const startHint = selectedCommit?.subject
+    ? '<p class="network-hint">Commit : <code>' + shortId(selectedCommit.id) + "</code> · " + esc(selectedCommit.subject) + "</p>"
+    : "";
   branchOpsDialog.innerHTML =
     '<form id="create-branch-form" novalidate>' +
-      '<h2>Nouvelle branche</h2>' +
+      '<div class="pm-header"><h2>Nouvelle branche</h2><button type="button" class="icon-button" data-bo-close aria-label="Fermer">' + icon("close") + '</button></div>' +
       '<div class="network-fields">' +
         '<label>Nom de la branche<input name="name" placeholder="feat/ma-branche" required autocomplete="off"></label>' +
-        '<label>Point de départ (optionnel)<input name="startPoint" value="' + esc(state.selected && state.selected !== WIP ? state.selected : (state.repo.branch || "HEAD")) + '"></label>' +
+        '<label>Point de départ (optionnel)<input name="startPoint" value="' + esc(defaultStart) + '"></label>' +
+        startHint +
         '<label class="network-checkbox"><input name="checkout" type="checkbox" checked> Basculer sur la nouvelle branche</label>' +
       '</div>' +
       '<div class="restore-actions">' +

@@ -24,5 +24,9 @@ export const themes = Object.freeze([
 export function applyTheme(id) {
   const theme = themes.find((entry) => entry.id === id)?.id ?? "vedr";
   document.documentElement.dataset.theme = theme;
+  const scheme = theme.endsWith("-light") ? "light" : "dark";
+  if (typeof document.querySelector === "function") {
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", scheme);
+  }
   return theme;
 }

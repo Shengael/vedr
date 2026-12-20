@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="app.css">
   <script type="module" src="app.mjs"></script>
 </head>
-<body>
+<body data-active-view="hub">
   <div id="startup" role="status" data-tauri-drag-region="deep">
     <svg viewBox="0 0 30 30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 7 15 22 26 7M7 7 15 14 23 7" opacity=".22"/>
@@ -68,10 +68,14 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3z"/><path d="m9 12 2 2 4-4"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-10 0V8zm5 8v5"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></symbol>
+    <symbol id="i-clear" viewBox="0 0 24 24"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="m18 9-6 6m0-6 6 6"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></symbol>
   </svg>
 
   <nav id="tab-bar" class="tab-bar" aria-label="Onglets de dépôts" data-tauri-drag-region="deep">
-    <button id="tab-launchpad" type="button" class="tab-pinned" role="tab" aria-selected="false" title="Launchpad — MR/PR, WIPs et Issues">
+    <button id="tab-launchpad" type="button" class="tab-pinned" aria-pressed="false" title="Launchpad — MR/PR, WIPs et Issues">
       <svg class="icon small" aria-hidden="true"><use href="#i-rocket"/></svg>
       <span>Launchpad</span>
       <span id="launchpad-badge" class="tab-badge" hidden>0</span>
@@ -81,6 +85,7 @@
       <svg class="icon small" aria-hidden="true"><use href="#i-plus"/></svg>
     </button>
     <div class="tab-drag-spacer"></div>
+    <span id="env-badge" class="env-badge" hidden>DEV</span>
     <button id="notifications-btn" type="button" class="icon-button tab-notif-btn" title="Notifications MR / PR" aria-label="Notifications MR / PR" aria-expanded="false">
       <svg class="icon small" aria-hidden="true"><use href="#i-bell"/></svg>
       <span id="notifications-badge" class="notif-badge" hidden>0</span>
@@ -89,6 +94,9 @@
     <button id="settings-btn" type="button" class="icon-button tab-settings-btn" title="Préférences (⌘ ,)" aria-label="Préférences" aria-pressed="false">
       <svg class="icon small" aria-hidden="true"><use href="#i-settings"/></svg>
     </button>
+    <button id="shortcuts-btn" type="button" class="icon-button tab-settings-btn" title="Raccourcis clavier (⌘ /)" aria-label="Raccourcis clavier">
+      <svg class="icon small" aria-hidden="true"><use href="#i-keyboard"/></svg>
+    </button>
     <div id="profile-slot" class="profile-slot" data-tauri-drag-region="false"></div>
   </nav>
 
@@ -96,14 +104,13 @@
     <div class="brand">
       <svg class="brand-mark" viewBox="0 0 30 30" aria-hidden="true"><path d="m4 7 11 15L26 7M7 7l8 7 8-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="24" r="1.65" fill="currentColor"/></svg>
       <span>vedr</span>
-      <span id="env-badge" class="env-badge" hidden>DEV</span>
     </div>
     <div class="repo-context">
       <button id="open-repository" class="button repo" title="Changer de dépôt (ou ⌘ O pour ouvrir un dossier)" aria-haspopup="dialog" aria-expanded="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span id="repo-name">Ouvrir un dépôt</span><svg class="icon small repo-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
       <div id="repo-switcher-popover" class="repo-switcher-popover" role="dialog" aria-label="Sélecteur rapide de dépôt" hidden>
         <div class="repo-switcher-search-wrap">
           <svg class="icon small" aria-hidden="true"><use href="#i-search"/></svg>
-          <input id="repo-switcher-search" type="search" placeholder="Rechercher un dépôt…" autocomplete="off" spellcheck="false">
+          <input id="repo-switcher-search" type="search" aria-label="Rechercher un dépôt" placeholder="Rechercher un dépôt…" autocomplete="off" spellcheck="false">
         </div>
         <div id="repo-switcher-label" class="repo-switcher-section-label">Récemment ouverts</div>
         <div id="repo-switcher-list" class="repo-switcher-list"></div>
@@ -137,8 +144,8 @@
       <button id="pull-branch" class="button" aria-label="Pull…" title="Mettre à jour la branche courante"><span>Pull</span></button>
       <button id="push-branch" class="button" aria-label="Push…" title="Publier la branche courante"><span>Push</span></button>
       <button id="terminal-toggle" class="button" title="Terminal intégré (Ctrl+`)"><svg class="icon small" aria-hidden="true"><use href="#i-terminal"/></svg><span>Terminal</span></button>
-      <button id="activity-logs-btn" class="icon-button" title="Activity Logs (commandes Git)" aria-label="Activity Logs"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg></button>
-      <button id="clone-repository-open" class="button" aria-label="Cloner un dépôt…" title="Cloner un dépôt"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Cloner…</span></button>
+      <button id="activity-logs-btn" class="button" title="Journal d’activité (commandes Git)" aria-label="Journal d’activité"><svg class="icon small" aria-hidden="true"><use href="#i-logs"/></svg><span>Journal</span></button>
+      <button id="clone-repository-open" class="icon-button" aria-label="Cloner un dépôt…" title="Cloner un dépôt…"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></button>
       <button id="refresh-repository" class="button" title="Relire le dépôt local (⌘ R)">Actualiser</button>
     </div>
   </header>
@@ -178,13 +185,13 @@
     <section id="settings-view" class="settings-view" aria-label="Préférences" hidden></section>
     <div id="repository-view" class="repository-view" hidden>
     <aside id="branch-rail" class="branch-rail" aria-label="Rail Références" hidden>
-      <button type="button" class="icon-button" data-rail-expand="local" title="Afficher les références (Local)"><svg class="icon"><use href="#i-local"/></svg></button>
-      <button type="button" class="icon-button" data-rail-expand="remote" title="Branches distantes"><svg class="icon"><use href="#i-cloud"/></svg></button>
-      <button type="button" class="icon-button" data-rail-expand="worktrees" title="Worktrees"><svg class="icon"><use href="#i-worktree"/></svg></button>
-      <button type="button" class="icon-button" data-rail-expand="stash" title="Stashs"><svg class="icon"><use href="#i-stash"/></svg></button>
-      <button type="button" class="icon-button" data-rail-expand="pr" title="Pull / Merge Requests"><svg class="icon"><use href="#i-pr"/></svg></button>
-      <button type="button" class="icon-button" data-rail-expand="issues" title="Issues"><svg class="icon"><use href="#i-issue"/></svg></button>
-      <button type="button" class="icon-button" data-rail-expand="tags" title="Tags"><svg class="icon"><use href="#i-tag"/></svg></button>
+      <button type="button" class="icon-button" data-rail-expand="local" aria-label="Afficher les branches locales" title="Afficher les références (Local)"><svg class="icon" aria-hidden="true"><use href="#i-local"/></svg></button>
+      <button type="button" class="icon-button" data-rail-expand="remote" aria-label="Afficher les branches distantes" title="Branches distantes"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg></button>
+      <button type="button" class="icon-button" data-rail-expand="worktrees" aria-label="Afficher les worktrees" title="Worktrees"><svg class="icon" aria-hidden="true"><use href="#i-worktree"/></svg></button>
+      <button type="button" class="icon-button" data-rail-expand="stash" aria-label="Afficher les stashs" title="Stashs"><svg class="icon" aria-hidden="true"><use href="#i-stash"/></svg></button>
+      <button type="button" class="icon-button" data-rail-expand="pr" aria-label="Afficher les Merge et Pull Requests" title="Pull / Merge Requests"><svg class="icon" aria-hidden="true"><use href="#i-pr"/></svg></button>
+      <button type="button" class="icon-button" data-rail-expand="issues" aria-label="Afficher les issues" title="Issues"><svg class="icon" aria-hidden="true"><use href="#i-issue"/></svg></button>
+      <button type="button" class="icon-button" data-rail-expand="tags" aria-label="Afficher les tags" title="Tags"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg></button>
     </aside>
     <aside id="branch-panel" class="branch-panel" aria-labelledby="branch-title">
       <header class="branch-panel-head">
@@ -196,6 +203,7 @@
         <input id="branch-query" type="search" aria-label="Filtrer les branches" placeholder="Filtrer les branches…" autocomplete="off">
       </label>
       <div id="branch-tree" class="branch-tree">
+        <div id="branch-groups"></div>
         <details id="stash-group" class="branch-group" open>
           <summary><svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg><svg class="icon small" aria-hidden="true"><use href="#i-stash"/></svg><span>Stashs</span><span id="stash-count" class="branch-count"></span></summary>
           <div id="stash-list"></div>
@@ -204,12 +212,12 @@
           <summary><svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg><svg class="icon small" aria-hidden="true"><use href="#i-worktree"/></svg><span>Worktrees</span><span id="worktrees-count" class="branch-count"></span></summary>
           <div class="sidebar-group-bar">
             <button type="button" id="worktree-add-btn" class="button sidebar-mini-btn">+ Nouveau</button>
-            <button type="button" id="worktree-prune-btn" class="button sidebar-mini-btn">Prune</button>
+            <button type="button" id="worktree-prune-btn" class="button sidebar-mini-btn">Nettoyer</button>
           </div>
           <div id="worktrees-list"></div>
         </details>
         <details id="pr-group" class="branch-group" open>
-          <summary><svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg><svg class="icon small" aria-hidden="true"><use href="#i-pr"/></svg><span>Pull / Merge Requests</span><span id="pr-count" class="branch-count"></span></summary>
+          <summary><svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg><svg class="icon small" aria-hidden="true"><use href="#i-pr"/></svg><span>Merge / Pull Requests</span><span id="pr-count" class="branch-count"></span></summary>
           <div class="sidebar-group-bar">
             <button type="button" id="pr-create-btn" class="button sidebar-mini-btn">+ Créer MR / PR</button>
           </div>
@@ -219,10 +227,9 @@
           <summary><svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg><svg class="icon small" aria-hidden="true"><use href="#i-issue"/></svg><span>Issues</span><span id="issues-count" class="branch-count"></span></summary>
           <div id="issues-list"></div>
         </details>
-        <div id="branch-groups"></div>
         <details id="submodules-group" class="branch-group">
           <summary><svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg><svg class="icon small" aria-hidden="true"><use href="#i-folder"/></svg><span>Sous-modules</span><span id="submodules-count" class="branch-count"></span></summary>
-          <div class="sidebar-group-bar"><button type="button" id="submodule-update-btn" class="button sidebar-mini-btn">Init / Update</button></div>
+          <div class="sidebar-group-bar"><button type="button" id="submodule-update-btn" class="button sidebar-mini-btn">Init / Mettre à jour</button></div>
           <div id="submodules-list"></div>
         </details>
         <details id="lfs-group" class="branch-group">
@@ -314,7 +321,7 @@
         </div>
       </div>
     </section>
-    <div id="notice" class="notice" role="status" hidden><span id="app-status"></span><button class="icon-button" aria-label="Fermer le message"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div id="notice" class="notice" role="status" hidden><span id="app-status"></span><button type="button" class="icon-button" aria-label="Fermer le message"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <section id="terminal-dock" class="terminal-dock" aria-label="Terminal intégré" hidden></section>
     </div>
     <section id="inspector" class="inspector inspector-right" aria-label="Inspecteur Git" hidden></section>
@@ -373,18 +380,18 @@
 
   <dialog id="network-dialog" class="vedr-dialog" aria-labelledby="network-title" aria-describedby="network-description">
     <form novalidate>
-      <h2 id="network-title"></h2>
+      <div class="pm-header"><h2 id="network-title"></h2><button type="button" class="icon-button" data-network-close aria-label="Fermer"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <p id="network-description" class="network-description"></p>
       <div id="clone-fields" class="network-fields" hidden>
         <div id="clone-providers" class="segmented clone-providers" role="tablist" aria-label="Source de clonage">
-          <button type="button" data-clone-provider="url" aria-pressed="true">URL</button>
-          <button type="button" data-clone-provider="gitlab" aria-pressed="false">GitLab</button>
-          <button type="button" data-clone-provider="github" aria-pressed="false">GitHub</button>
+          <button type="button" role="tab" data-clone-provider="url" aria-selected="true">URL</button>
+          <button type="button" role="tab" data-clone-provider="gitlab" aria-selected="false">GitLab</button>
+          <button type="button" role="tab" data-clone-provider="github" aria-selected="false">GitHub</button>
         </div>
         <div id="clone-forge-picker" class="clone-forge-picker" hidden>
           <div class="clone-forge-bar">
             <select id="clone-forge-account" aria-label="Compte Forge"></select>
-            <input id="clone-forge-search" type="search" placeholder="Rechercher dans vos dépôts distants…" autocomplete="off">
+            <input id="clone-forge-search" type="search" aria-label="Rechercher dans vos dépôts distants" placeholder="Rechercher dans vos dépôts distants…" autocomplete="off">
             <select id="clone-forge-proto" aria-label="Protocole">
               <option value="https">HTTPS</option>
               <option value="ssh">SSH</option>
@@ -424,6 +431,10 @@
           <div><label for="network-remote">Dépôt distant</label><select id="network-remote"></select></div>
           <div><label for="network-branch">Branche distante</label><input class="ui-field" id="network-branch" type="text" aria-required="true" autocomplete="off" spellcheck="false"></div>
         </div>
+        <div id="network-cross-branch-warning" class="identity-guard-banner" role="alert" hidden>
+          <span data-cross-branch-text></span>
+          <button type="button" class="button" data-use-local-branch>Utiliser la branche locale</button>
+        </div>
         <dl class="network-context" id="network-target" hidden>
           <div><dt id="network-url-label"></dt><dd><code id="network-url"></code></dd></div>
         </dl>
@@ -455,7 +466,7 @@
 
   <dialog id="workspace-dialog" class="vedr-dialog" aria-labelledby="ws-dialog-title">
     <form novalidate>
-      <h2 id="ws-dialog-title">Nouveau Workspace local</h2>
+      <div class="pm-header"><h2 id="ws-dialog-title">Nouveau Workspace local</h2><button type="button" class="icon-button" data-ws-close aria-label="Fermer"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <p class="dialog-hint">Regroupez automatiquement tous les dépôts d’un dossier parent (ex. Work ou Perso).</p>
       <div class="network-fields">
         <label for="ws-name">Nom du Workspace</label>
@@ -473,6 +484,8 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="shortcuts-dialog" class="vedr-dialog" aria-label="Raccourcis clavier"></dialog>
 
   <footer class="status-bar">
     <div class="status-items">

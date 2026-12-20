@@ -34,7 +34,7 @@ Le bundle macOS utilise l’[icône ICNS du projet](src-tauri/icons/icon.icns). 
   * Un carré aux coins arrondis (*squircle*) avec un fond dégradé très subtil d'ardoise profonde (`#111318` vers `#1B202B`) et une fine bordure interne lumineuse (`1 px` à `10 %` d'opacité).
   * Au centre, le **V-Faucon** tracé en traits nets (épaisseur constante, bouts légèrement arrondis) dans un dégradé **Ambre solaire (`#F59E0B`) → Or pâle (`#FBBF24`)**, évoquant l'œil perçant du faucon.
   * À la base du « V », un petit point circulaire plein représentant le *commit* racine.
-* **Logotype.** Le symbole accompagné du mot **vedr** en minuscules ou **Vedr** avec capitale, en graisse *650* et crénage (*tracking*) resserré (`-0.035em`). En mode `dev`/`debug`, un badge ambre `DEV` accompagne le logotype.
+* **Logotype.** Le symbole accompagné du mot **vedr** en minuscules ou **Vedr** avec capitale, en graisse *650* et crénage (*tracking*) resserré (`-0.035em`). En mode `dev`/`debug`, un badge ambre `DEV` reste affiché dans la barre d’onglets sur toutes les vues.
 * **Variante favicon ou barre de menu.** Version monochrome pure (blanc `#F8FAFC` sur fond sombre, ou noir `#0F172A` sur fond clair) réduite à 3 segments géométriques pour rester lisible en `16×16 px`.
 
 ---
@@ -133,10 +133,10 @@ PR / MR (!561) │ ●     Publie v1.8               ec94192 │  📄 test/sess
 ### État 2 — Lire le diff en grand format (simple clic sur un fichier)
 
 ```text
-● ● ●  [🚀 Launchpad 1]  [📁 api ×]  [+]                 [🔔] [⚙] [● Affluences ▾]
+● ● ●  [🚀 Launchpad 1]  [📁 api ×]  [+]             [🔔] [⚙] [⌨] [● Affluences ▾]
 ────┬────────────────────────────────────────────────────┬─────────────────────────
- ☰  │ [×] src/session.ts · a73fc04   [Diff|File] [Split] │ A ec94192 → B a73fc04
-[1] │ [Diff|History|Blame] [↑][↓] [🔍] [Sans espaces]    │ Inverser A/B | Squash…
+ ☰  │ [×] src/session.ts · a73fc04  [Diff|Fichier][Split]│ A ec94192 → B a73fc04
+[1] │ [Changements|Historique|Blame] [↑][↓] [🔍] [Espaces]│ Inverser A/B | Squash…
     │ 12 │   const ttl = 300;   │ 12 │ + const ttl = 30; │ ───────────────────────
     │ 13 │ − retry = false;     │ 13 │ + retry = true;   │ Fichiers (2) Path|Tree
     │    │ ////// (hachuré) /// │ 14 │ + logTimeout();   │ ▶📄 src/session.ts   M

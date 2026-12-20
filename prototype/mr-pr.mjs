@@ -75,6 +75,12 @@ export function createMrPrController({
     const issues = overview?.issues || [];
     if (prCount) prCount.textContent = String(mrs.length);
     if (issuesCount) issuesCount.textContent = String(issues.length);
+    const prCreateBtn = $("#pr-create-btn");
+    if (prCreateBtn instanceof HTMLButtonElement) {
+      const canCreate = Boolean(overview?.connected);
+      prCreateBtn.disabled = !canCreate;
+      prCreateBtn.title = canCreate ? "Créer une Merge / Pull Request" : "Connectez un compte GitLab ou GitHub dans Préférences → Intégrations";
+    }
 
     prList.innerHTML = mrs.length
       ? mrs

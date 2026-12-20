@@ -1,7 +1,7 @@
 // Advanced Git tools: Diff content search (-S / -G), guided git bisect assistant,
 // Submodules & Git LFS sidebar sections, and high-contrast deterministic Author Avatars.
 
-const AVATAR_COLORS = ["#0284c7", "#7c3aed", "#059669", "#d97706", "#e11d48", "#0d9488", "#4f46e5"];
+const AVATAR_COLORS = ["#0284c7", "#7c3aed", "#047857", "#b45309", "#e11d48", "#0f766e", "#4f46e5"];
 
 export function authorAvatarHtml(author = "") {
   const clean = (author || "?").trim();

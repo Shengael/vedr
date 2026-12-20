@@ -101,12 +101,9 @@ export function createProfilesController({
       items +
       "<hr>" +
       '<button type="button" role="menuitem" data-open-settings="general">Préférences… <small class="muted">⌘ ,</small></button>' +
+      '<button type="button" role="menuitem" data-open-settings="profiles">Gérer profils &amp; identités…</button>' +
       '<button type="button" role="menuitem" data-open-settings="integrations">Intégrations GitLab / GitHub…</button>' +
-      '<button type="button" role="menuitem" data-open-workspace-dialog>+ Nouveau Workspace…</button>' +
-      "<hr>" +
-      '<button type="button" role="menuitem" data-open-profiles-modal="profiles">Gérer profils & identités…</button>' +
-      '<button type="button" role="menuitem" data-open-profiles-modal="accounts">Comptes Forge (rapide)…</button>' +
-      '<button type="button" role="menuitem" data-open-profiles-modal="ssh">Assistant SSH…</button>' +
+      '<button type="button" role="menuitem" data-open-settings="ssh">Assistant SSH…</button>' +
       "</div></div>";
     if (menuOpen) {
       const btn = slot.querySelector("#profile-switcher-btn");
@@ -206,7 +203,7 @@ export function createProfilesController({
       remotePatterns: [],
     };
     const tabsHtml =
-      '<div class="segmented" role="tablist">' +
+      '<div class="segmented" role="tablist" aria-label="Sections profils">' +
       [
         ["profiles", "Profils & Identités"],
         ["accounts", "GitLab / GitHub (Trousseau)"],
@@ -214,9 +211,9 @@ export function createProfilesController({
       ]
         .map(
           ([id, label]) =>
-            '<button type="button" data-pm-tab="' +
+            '<button type="button" role="tab" data-pm-tab="' +
             id +
-            '" aria-pressed="' +
+            '" aria-selected="' +
             String(activeTab === id) +
             '">' +
             label +
@@ -284,9 +281,11 @@ export function createProfilesController({
         '<label>Nom du profil<input name="name" value="' +
         esc(current.name) +
         '" required></label>' +
-        '<label>Couleur<input name="color" value="' +
+        '<label>Couleur<span class="color-field-wrap"><input type="color" class="color-swatch-input" value="' +
+        esc(/^#[0-9a-f]{6}$/i.test(current.color || "") ? current.color : "#2DD4BF") +
+        '" aria-label="Choisir une couleur"><input name="color" value="' +
         esc(current.color || "#2DD4BF") +
-        '"></label>' +
+        '"></span></label>' +
         '<label>Git user.name<input name="gitName" value="' +
         esc(current.gitName || "") +
         '" placeholder="Prénom Nom"></label>' +
@@ -506,6 +505,17 @@ export function createProfilesController({
         }
       }
     })().catch((/** @type {unknown} */ error) => { onStatus?.(String(error)); });
+  });
+
+  dialog?.addEventListener("input", (event) => {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    if (event.target.classList.contains("color-swatch-input")) {
+      const hexInput = event.target.parentElement?.querySelector('input[name="color"]');
+      if (hexInput instanceof HTMLInputElement) hexInput.value = event.target.value.toUpperCase();
+    } else if (event.target.name === "color" && /^#[0-9a-f]{6}$/i.test(event.target.value.trim())) {
+      const swatch = event.target.parentElement?.querySelector(".color-swatch-input");
+      if (swatch instanceof HTMLInputElement) swatch.value = event.target.value.trim();
+    }
   });
 
   dialog?.addEventListener("click", (event) => {

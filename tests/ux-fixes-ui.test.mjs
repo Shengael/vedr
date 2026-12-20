@@ -231,11 +231,9 @@ test("UX fixes: Profile dropdown stays open, Workspace creation, Searchable Repo
     await browser.realClick('[data-select-profile="affluences"]');
     await browser.wait("document.querySelector('#profile-switcher-btn').textContent.includes('Affluences')", "Switched back to Affluences");
 
-    // Create a Workspace directly from the Profile menu (+ Nouveau Workspace…)
-    await browser.realClick("#profile-switcher-btn");
-    await browser.wait("!document.querySelector('#profile-dropdown').hidden", "Dropdown open for workspace");
-    await browser.realClick("[data-open-workspace-dialog]");
-    await browser.wait("document.querySelector('#workspace-dialog').open", "Workspace dialog opened from profile dropdown");
+    // Create a Workspace from the Hub toolbar (+ Workspace…)
+    await browser.realClick("#hub-new-workspace");
+    await browser.wait("document.querySelector('#workspace-dialog').open", "Workspace dialog opened from Hub toolbar");
     await browser.evaluate(`
       document.querySelector('#ws-name').value = 'Affluences Work';
       document.querySelector('#ws-root').value = ${JSON.stringify(wsRoot)};

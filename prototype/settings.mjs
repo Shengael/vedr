@@ -6,17 +6,34 @@ import { appPreferences } from "./preferences.mjs";
 // Connects directly to Rust SettingsManager, ProfileManager (macOS Keychain), and live Git repo config.
 
 const GLOBAL_SECTIONS = [
-  { id: "general", label: "Général", icon: "settings" },
-  { id: "profiles", label: "Profils", icon: "user" },
-  { id: "ssh", label: "SSH", icon: "shield" },
-  { id: "integrations", label: "Intégrations", icon: "plug" },
-  { id: "external", label: "Outils externes", icon: "external" },
-  { id: "notifications", label: "Notifications", icon: "logs" },
-  { id: "ui", label: "Apparence UI", icon: "columns" },
-  { id: "signing", label: "Signature de commits", icon: "check" },
-  { id: "editor", label: "Éditeur & Diff", icon: "diff" },
-  { id: "terminal", label: "Terminal intégré", icon: "terminal" },
+  { id: "general", label: "Général", icon: "settings", group: "Général" },
+  { id: "notifications", label: "Notifications", icon: "bell", group: "Général" },
+  { id: "profiles", label: "Profils", icon: "user", group: "Comptes & Sécurité" },
+  { id: "integrations", label: "Intégrations", icon: "plug", group: "Comptes & Sécurité" },
+  { id: "ssh", label: "SSH", icon: "shield", group: "Comptes & Sécurité" },
+  { id: "signing", label: "Signature de commits", icon: "check", group: "Comptes & Sécurité" },
+  { id: "ui", label: "Apparence UI", icon: "columns", group: "Interface & Outils" },
+  { id: "editor", label: "Éditeur & Diff", icon: "diff", group: "Interface & Outils" },
+  { id: "terminal", label: "Terminal intégré", icon: "terminal", group: "Interface & Outils" },
+  { id: "external", label: "Outils externes", icon: "external", group: "Interface & Outils" },
 ];
+
+/** @type {Partial<Record<string, [string, string, string, string]>>} */
+const THEME_SWATCHES = {
+  vedr: ["#0d0f12", "#14171d", "#f59e0b", "#2dd4bf"],
+  "neutral-dark": ["#171719", "#202023", "#f59e0b", "#afb9e8"],
+  "neutral-light": ["#f5f5f7", "#ffffff", "#8c4e0b", "#495783"],
+  "chat-dark": ["#161817", "#1f2220", "#f59e0b", "#77d4ab"],
+  "chat-light": ["#f5f8f6", "#ffffff", "#8c4e0b", "#246949"],
+  "grove-dark": ["#131a15", "#1a241d", "#f59e0b", "#b6d77d"],
+  "grove-light": ["#f2f6ec", "#fcfff8", "#8c4e0b", "#456523"],
+  "ocean-dark": ["#101922", "#172331", "#f59e0b", "#7bd5f7"],
+  "ocean-light": ["#eef5fa", "#fcfeff", "#8c4e0b", "#215e83"],
+  "ember-dark": ["#201715", "#291e1a", "#f59e0b", "#ffb187"],
+  "ember-light": ["#faf3ee", "#fffbf7", "#8c4e0b", "#8a462c"],
+  "iris-dark": ["#1b1624", "#241e2e", "#f59e0b", "#c9a6f4"],
+  "iris-light": ["#f7f2fb", "#fffcff", "#8c4e0b", "#724397"],
+};
 
 const REPO_SECTIONS = [
   { id: "repo-hooks", label: "Git Hooks", icon: "terminal" },
@@ -54,6 +71,7 @@ export function createSettingsController({
   let visible = false;
   let activeSection = "general";
   let activeProviderTab = "github";
+  let navFilter = "";
   /** @type {AppSettings | null} */
   let settings = null;
   /** @type {import("./forge-contracts.js").RepoSettings | null} */
@@ -214,6 +232,7 @@ export function createSettingsController({
 
   async function open(section = "general") {
     visible = true;
+    document.body.dataset.activeView = "settings";
     activeSection = section;
     feedback = null;
     editingProfileId = null;
@@ -228,6 +247,7 @@ export function createSettingsController({
     $("#settings-btn")?.setAttribute("aria-pressed", "true");
     $("#settings-btn")?.classList.add("is-active");
     render();
+    window.dispatchEvent(new CustomEvent("vedr:view-changed", { detail: { view: "settings" } }));
   }
 
   function close(silent = false) {
@@ -316,19 +336,19 @@ export function createSettingsController({
           '<td class="mono">' +
           esc(p.gitEmail || "—") +
           "</td>" +
-          '<td class="settings-table-actions">' +
+          '<td><div class="settings-table-actions">' +
           (!active
             ? '<button type="button" class="button" data-set-activate-profile="' + esc(p.id) + '">Activer</button>'
             : "") +
           '<button type="button" class="button" data-set-edit-profile="' +
           esc(p.id) +
           '">Modifier</button>' +
-          (pState.profiles.length > 1
+          (pState.profiles.length > 1 && !active
             ? '<button type="button" class="button danger" data-set-delete-profile="' +
               esc(p.id) +
               '">Supprimer</button>'
             : "") +
-          "</td></tr>"
+          "</div></td></tr>"
         );
       })
       .join("");
@@ -431,9 +451,9 @@ export function createSettingsController({
       "> Garder mon <code>.gitconfig</code> synchronisé avec les préférences de profil</label>" +
       "</div>" +
       '<div class="settings-bar"><button type="button" class="button compare-button" data-set-add-profile>+ Ajouter un profil</button></div>' +
-      '<table class="settings-table"><thead><tr><th>Nom du profil</th><th>Author Name</th><th>Author Email</th><th></th></tr></thead><tbody>' +
+      '<div class="settings-table-wrap"><table class="settings-table"><thead><tr><th>Nom du profil</th><th>Nom d’auteur</th><th>Email d’auteur</th><th></th></tr></thead><tbody>' +
       rows +
-      "</tbody></table>" +
+      "</tbody></table></div>" +
       editorHtml +
       discoveredHtml +
       "</div>"
@@ -512,22 +532,6 @@ export function createSettingsController({
     const currentTab =
       INTEGRATION_PROVIDERS.find((p) => p.id === activeProviderTab) || INTEGRATION_PROVIDERS[0];
     const connected = matchingAccountsForTab(currentTab);
-
-    const subNav = INTEGRATION_PROVIDERS.map((prov) => {
-      const count = matchingAccountsForTab(prov).length;
-      return (
-        '<button type="button" class="settings-subnav-item' +
-        (prov.id === currentTab.id ? " is-active" : "") +
-        '" data-int-provider="' +
-        esc(prov.id) +
-        '">' +
-        "<span>" +
-        esc(prov.label) +
-        "</span>" +
-        (count > 0 ? '<span class="int-connected-dot" title="Connecté">●</span>' : "") +
-        "</button>"
-      );
-    }).join("");
 
     const connectedCards = connected.length
       ? connected
@@ -628,20 +632,31 @@ export function createSettingsController({
         ? "Scopes recommandés : repo, read:user"
         : "Scopes recommandés : api, read_user";
 
+    const subNavTabs = INTEGRATION_PROVIDERS.map((prov) => {
+      const count = matchingAccountsForTab(prov).length;
+      return (
+        '<button type="button" role="tab" aria-selected="' +
+        String(activeProviderTab === prov.id) +
+        '" data-int-provider="' +
+        esc(prov.id) +
+        '">' +
+        esc(prov.label) +
+        (count > 0 ? ' <span class="int-connected-dot" aria-label="Connecté">●</span>' : "") +
+        "</button>"
+      );
+    }).join("");
+
     return (
-      '<div class="settings-integrations-layout">' +
-      '<div class="settings-subnav">' +
-      subNav +
-      "</div>" +
       '<div class="settings-section">' +
-      "<h1>" +
-      esc(currentTab.label) +
-      "</h1>" +
+      "<h1>Intégrations Forge</h1>" +
+      '<div class="segmented settings-int-tabs" role="tablist" aria-label="Fournisseurs Git">' +
+      subNavTabs +
+      "</div>" +
       '<div class="int-accounts-list">' +
       connectedCards +
       "</div>" +
       oauthPendingHtml +
-      '<form id="set-oauth-form" class="pm-form oauth-card" style="margin-top:16px">' +
+      '<form id="set-oauth-form" class="pm-form oauth-card" style="margin-top:8px">' +
       "<h4>Connexion via navigateur (OAuth · recommandé)</h4>" +
       '<input type="hidden" name="provider" value="' +
       esc(currentTab.provider) +
@@ -699,7 +714,7 @@ export function createSettingsController({
       " · Le jeton est stocké exclusivement dans le Trousseau macOS.</p>" +
       '<div class="pm-form-actions"><button type="submit" class="button">Enregistrer le PAT dans le Trousseau</button></div>' +
       "</form>" +
-      "</div></div>"
+      "</div>"
     );
   }
 
@@ -759,14 +774,37 @@ export function createSettingsController({
   function renderUiSection() {
     /** @type {Partial<AppSettings>} */
     const s = settings || {};
+    const activeThemeId = s.theme || "vedr";
+    const swatchesHtml = themes
+      .map(({ id, label }) => {
+        const pal = THEME_SWATCHES[id] || ["#0d0f12", "#14171d", "#f59e0b", "#2dd4bf"];
+        return (
+          '<button type="button" class="theme-swatch-card' +
+          (id === activeThemeId ? " is-active" : "") +
+          '" data-set-theme-pick="' +
+          esc(id) +
+          '" aria-pressed="' +
+          String(id === activeThemeId) +
+          '">' +
+          '<span class="theme-swatch-dots" aria-hidden="true">' +
+          pal.map((c) => '<span style="background:' + c + '"></span>').join("") +
+          "</span>" +
+          '<span class="theme-swatch-name">' +
+          esc(label) +
+          "</span></button>"
+        );
+      })
+      .join("");
     return (
       '<div class="settings-section">' +
       "<h1>Apparence UI</h1>" +
       '<div class="settings-form-rows">' +
       '<div class="settings-row"><label for="set-ui-theme">Thème</label><div class="settings-control"><select id="set-ui-theme" data-setting="theme">' +
       themes.map(({ id, label }) => '<option value="' + esc(id) + '"' +
-        (id === s.theme ? " selected" : "") + ">" + esc(label) + "</option>").join("") +
-      "</select></div></div>" +
+        (id === activeThemeId ? " selected" : "") + ">" + esc(label) + "</option>").join("") +
+      '</select><div class="theme-swatch-grid" role="group" aria-label="Aperçu des thèmes">' +
+      swatchesHtml +
+      "</div></div></div>" +
       '<div class="settings-row"><label for="set-ui-avatars">Avatars d’auteurs</label><div class="settings-control"><label class="settings-check"><input id="set-ui-avatars" type="checkbox" data-setting="showAvatars"' +
       (s.showAvatars ? " checked" : "") +
       "> Afficher les avatars des auteurs dans le graphe de commits</label></div></div>" +
@@ -1021,52 +1059,83 @@ export function createSettingsController({
       )
       .join("");
 
-    const navHtml = GLOBAL_SECTIONS.map(
-      (item) =>
-        '<button type="button" class="settings-nav-item' +
-        (activeSection === item.id ? " is-active" : "") +
-        '" data-settings-nav="' +
-        item.id +
-        '">' +
-        icon(item.icon, true) +
-        "<span>" +
-        esc(item.label) +
-        "</span></button>"
-    ).join("");
+    const needle = navFilter.trim().toLowerCase();
+    const groups = ["Général", "Comptes & Sécurité", "Interface & Outils"];
+    const navHtml = groups
+      .map((grp) => {
+        const items = GLOBAL_SECTIONS.filter(
+          (item) => item.group === grp && (!needle || item.label.toLowerCase().includes(needle) || grp.toLowerCase().includes(needle))
+        );
+        if (!items.length) return "";
+        return (
+          '<div class="settings-nav-group-label">' +
+          esc(grp) +
+          "</div>" +
+          items
+            .map(
+              (item) =>
+                '<button type="button" class="settings-nav-item' +
+                (activeSection === item.id ? " is-active" : "") +
+                '" data-settings-nav="' +
+                item.id +
+                '">' +
+                icon(item.icon, true) +
+                "<span>" +
+                esc(item.label) +
+                "</span></button>"
+            )
+            .join("")
+        );
+      })
+      .join("");
 
-    const repoNavHtml = repo
-      ? '<div class="settings-nav-group-label">Préférences du dépôt</div>' +
-        '<div class="settings-repo-pill">' +
-        icon("folder", true) +
-        "<span>" +
-        esc(repo.name) +
-        "</span></div>" +
-        REPO_SECTIONS.map(
-          (item) =>
-            '<button type="button" class="settings-nav-item' +
-            (activeSection === item.id ? " is-active" : "") +
-            '" data-settings-nav="' +
-            item.id +
-            '">' +
-            icon(item.icon, true) +
-            "<span>" +
-            esc(item.label) +
-            "</span></button>"
-        ).join("")
-      : "";
+    const filteredRepoSections = REPO_SECTIONS.filter(
+      (item) => !needle || item.label.toLowerCase().includes(needle) || "dépôt".includes(needle)
+    );
+    const repoNavHtml =
+      repo && filteredRepoSections.length
+        ? '<div class="settings-nav-group-label">Préférences du dépôt</div>' +
+          '<div class="settings-repo-pill">' +
+          icon("folder", true) +
+          "<span>" +
+          esc(repo.name) +
+          "</span></div>" +
+          filteredRepoSections
+            .map(
+              (item) =>
+                '<button type="button" class="settings-nav-item' +
+                (activeSection === item.id ? " is-active" : "") +
+                '" data-settings-nav="' +
+                item.id +
+                '">' +
+                icon(item.icon, true) +
+                "<span>" +
+                esc(item.label) +
+                "</span></button>"
+            )
+            .join("")
+        : "";
+
+    const activeFilter = view.querySelector("#settings-nav-filter");
+    const hadFilterFocus = activeFilter instanceof HTMLInputElement && document.activeElement === activeFilter;
+    const filterSel = hadFilterFocus ? [activeFilter.selectionStart, activeFilter.selectionEnd] : null;
 
     view.innerHTML =
       '<aside class="settings-sidebar">' +
       '<button type="button" id="settings-exit" class="settings-exit-btn">' +
       icon("back", true) +
       "<span>Quitter les préférences</span></button>" +
+      '<label class="settings-nav-search">' +
+      icon("search", true) +
+      '<input id="settings-nav-filter" type="search" aria-label="Filtrer les préférences" placeholder="Filtrer…" value="' +
+      esc(navFilter) +
+      '" autocomplete="off"></label>' +
       '<div class="settings-profile-box">' +
       '<label for="settings-profile-select">Profil actif</label>' +
       '<select id="settings-profile-select">' +
       profileOptions +
       "</select></div>" +
-      '<div class="settings-nav-group-label">Préférences</div>' +
-      '<nav class="settings-nav">' +
+      '<nav class="settings-nav" aria-label="Sections des préférences">' +
       navHtml +
       repoNavHtml +
       "</nav></aside>" +
@@ -1080,7 +1149,24 @@ export function createSettingsController({
       "</p>" +
       renderBody() +
       "</div>";
+
+    if (hadFilterFocus) {
+      const nextFilter = view.querySelector("#settings-nav-filter");
+      if (nextFilter instanceof HTMLInputElement) {
+        nextFilter.focus({ preventScroll: true });
+        if (filterSel && filterSel[0] !== null && filterSel[1] !== null) {
+          nextFilter.setSelectionRange(filterSel[0], filterSel[1]);
+        }
+      }
+    }
   }
+
+  view?.addEventListener("input", (event) => {
+    if (event.target instanceof HTMLInputElement && event.target.id === "settings-nav-filter") {
+      navFilter = event.target.value;
+      render();
+    }
+  });
 
   view?.addEventListener("click", (event) => {
     void (async () => {
@@ -1127,7 +1213,27 @@ export function createSettingsController({
         render();
         return;
       }
+      if (btn.dataset.setThemePick) {
+        const picked = btn.dataset.setThemePick;
+        const select = view.querySelector("#set-ui-theme");
+        if (select instanceof HTMLSelectElement) select.value = picked;
+        await saveSettings({ theme: picked });
+        render();
+        return;
+      }
       if (btn.dataset.setDeleteProfile) {
+        if (btn.dataset.armed !== "true") {
+          btn.dataset.armed = "true";
+          btn.textContent = "Confirmer ?";
+          setFeedback("Cliquez à nouveau sur « Confirmer ? » pour supprimer ce profil.");
+          setTimeout(() => {
+            if (btn.isConnected && btn.dataset.armed === "true") {
+              delete btn.dataset.armed;
+              btn.textContent = "Supprimer";
+            }
+          }, 4500);
+          return;
+        }
         try {
           await profiles.call("deleteProfile", { id: btn.dataset.setDeleteProfile });
           await profiles.load();
@@ -1234,6 +1340,18 @@ export function createSettingsController({
         return;
       }
       if (btn.dataset.intDisconnect) {
+        if (btn.dataset.armed !== "true") {
+          btn.dataset.armed = "true";
+          btn.textContent = "Confirmer ?";
+          setFeedback("Cliquez à nouveau sur « Confirmer ? » pour déconnecter ce compte et supprimer le jeton du Trousseau.");
+          setTimeout(() => {
+            if (btn.isConnected && btn.dataset.armed === "true") {
+              delete btn.dataset.armed;
+              btn.textContent = "Déconnecter";
+            }
+          }, 4500);
+          return;
+        }
         try {
           await profiles.call("deleteForgeAccount", { id: btn.dataset.intDisconnect });
           await profiles.load();

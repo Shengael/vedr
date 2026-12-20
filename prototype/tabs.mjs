@@ -154,7 +154,7 @@ export function createTabManager({
     if (!bar || !list) return;
     const launchpadBtn = $("#tab-launchpad");
     if (launchpadBtn) {
-      launchpadBtn.setAttribute("aria-selected", String(activeId === "launchpad"));
+      launchpadBtn.setAttribute("aria-pressed", String(activeId === "launchpad"));
       launchpadBtn.classList.toggle("is-active", activeId === "launchpad");
     }
     const newTabBtn = $("#tab-new");
@@ -183,16 +183,16 @@ export function createTabManager({
           '<div class="repo-tab' +
           (active ? " is-active" : "") +
           wtClass +
-          '" role="tab" draggable="true" data-tab-id="' +
+          '" role="presentation" draggable="true" data-tab-id="' +
           esc(tab.id) +
           '" data-tab-index="' +
           String(index) +
-          '" aria-selected="' +
-          String(active) +
           '" title="' +
           esc(tooltip) +
           '">' +
-          '<button type="button" class="repo-tab-select" data-tab-select="' +
+          '<button type="button" role="tab" aria-selected="' +
+          String(active) +
+          '" class="repo-tab-select" data-tab-select="' +
           esc(tab.id) +
           '">' +
           icon(tab.isWorktree ? "worktree" : "folder", true) +
@@ -215,6 +215,18 @@ export function createTabManager({
   }
 
   if (list) {
+    list.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const tabButtons = [...list.querySelectorAll('.repo-tab-select[role="tab"]')].filter(
+        (el) => el instanceof HTMLElement
+      );
+      const currentIdx = tabButtons.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+      if (currentIdx < 0 || tabButtons.length < 2) return;
+      event.preventDefault();
+      const nextIdx = (currentIdx + (event.key === "ArrowRight" ? 1 : -1) + tabButtons.length) % tabButtons.length;
+      tabButtons[nextIdx].focus();
+      tabButtons[nextIdx].click();
+    });
     list.addEventListener("click", (event) => {
       const closeBtn = closestControl(event, "[data-tab-close]");
       if (closeBtn?.dataset.tabClose) {

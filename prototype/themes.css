@@ -26,9 +26,14 @@
   --text-subtle: color-mix(in srgb, var(--text) 75%, var(--muted));
   --scroll-thumb: color-mix(in srgb, var(--muted) 32%, var(--panel));
   --border-subtle: color-mix(in srgb, var(--border) 62%, var(--canvas));
-  --border-strong: color-mix(in srgb, var(--border) 70%, var(--muted));
-  --border-selected: color-mix(in srgb, var(--selected) 78%, var(--muted));
-  --border-emphasis: color-mix(in srgb, var(--border) 43%, var(--muted));
+  --border-strong: color-mix(in srgb, var(--border) 50%, var(--muted));
+  --border-control: color-mix(in srgb, var(--border) 58%, var(--muted));
+  --border-selected: color-mix(in srgb, var(--selected) 68%, var(--muted));
+  --border-emphasis: color-mix(in srgb, var(--border) 35%, var(--muted));
+  --primary-bg: color-mix(in srgb, var(--teal) 22%, var(--selected));
+  --primary-bg-hover: color-mix(in srgb, var(--teal) 32%, var(--selected));
+  --primary-border: color-mix(in srgb, var(--teal) 58%, var(--border-selected));
+  --primary-text: var(--text);
   --selection-marker: color-mix(in srgb, var(--text) 70%, var(--lane-main));
   --ref-text: color-mix(in srgb, var(--text) 84%, var(--lane-main));
   --ref-border: color-mix(in srgb, var(--border) 82%, var(--lane-main));
@@ -66,6 +71,10 @@
   --lane-refresh: #18764d;
   --lane-perf: #a33359;
   --lane-docs: var(--muted);
+  --primary-bg: var(--teal);
+  --primary-bg-hover: color-mix(in srgb, var(--teal) 86%, #000000);
+  --primary-border: var(--teal);
+  --primary-text: #ffffff;
 }
 
 :root[data-theme="neutral-dark"] {

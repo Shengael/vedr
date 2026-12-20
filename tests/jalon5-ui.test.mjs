@@ -289,18 +289,20 @@ test("Jalon 5: Launchpad triage + direct Merge, MR/PR graph badge + View changes
     });
     await browser.wait("document.querySelector('#profile-switcher-btn') !== null", "Profile switcher ready");
 
-    // Connect mock GitLab account
+    // Connect mock GitLab account via unified Preferences -> Integrations
     await browser.evaluate("document.querySelector('#profile-switcher-btn').click()");
-    await browser.evaluate("document.querySelector('[data-open-profiles-modal=\"accounts\"]').click()");
-    await browser.wait("document.querySelector('#pm-account-form') !== null", "Accounts form ready");
+    await browser.evaluate("document.querySelector('[data-open-settings=\"integrations\"]').click()");
+    await browser.wait("document.querySelector('[data-int-provider=\"gitlab-self\"]') !== null", "Integrations ready");
+    await browser.evaluate("document.querySelector('[data-int-provider=\"gitlab-self\"]').click()");
+    await browser.wait("document.querySelector('#set-integration-form') !== null", "GitLab PAT form ready");
     await browser.evaluate(`
-      document.querySelector('#pm-account-form input[name="name"]').value = 'Affluences GitLab';
-      document.querySelector('#pm-account-form input[name="baseUrl"]').value = ${JSON.stringify(forgeUrl)};
-      document.querySelector('#pm-account-form input[name="token"]').value = 'glpat-j5';
-      document.querySelector('#pm-account-form button[type="submit"]').click();
+      document.querySelector('#set-integration-form input[name="name"]').value = 'Affluences GitLab';
+      document.querySelector('#set-integration-form input[name="baseUrl"]').value = ${JSON.stringify(forgeUrl)};
+      document.querySelector('#set-integration-form input[name="token"]').value = 'glpat-j5';
+      document.querySelector('#set-integration-form button[type="submit"]').click();
     `);
-    await browser.wait("document.querySelector('[data-pm-test-account]') !== null", "Account saved");
-    await browser.evaluate("document.querySelector('[data-pm-close]').click()");
+    await browser.wait("document.querySelector('[data-int-test]') !== null", "Account saved");
+    await browser.evaluate("document.querySelector('#settings-exit').click()");
 
     // 1. Open Launchpad -> verify Ready to Merge + Draft groups, badge & Open-in-browser button
     await browser.evaluate("document.querySelector('#tab-launchpad').click()");
@@ -390,11 +392,14 @@ test("Jalon 5: Launchpad triage + direct Merge, MR/PR graph badge + View changes
     const countAfterSquash = Number(git(repo, "rev-list", "--count", "HEAD"));
     assert.equal(countAfterSquash, countBeforeSquash - 1, "Two commits squashed into one real Git commit");
 
-    // 6. Direct Merge from Launchpad
+    // 6. Direct Merge from Launchpad (2-click safety confirmation)
     await browser.evaluate("document.querySelector('#tab-launchpad').click()");
     await browser.wait("document.querySelector('[data-lp-merge]') !== null", "Merge button visible");
     await browser.evaluate("document.querySelector('[data-lp-merge]').click()");
-    await browser.wait("document.querySelector('#notice')?.textContent.includes('mergée')", "Direct Merge succeeds from Launchpad");
+    await browser.wait("document.querySelector('[data-lp-merge]')?.dataset.lpMergeArmed === 'true'", "First click arms merge confirmation");
+    assert.equal(mergedCalled, false, "First click does not merge without confirmation");
+    await browser.evaluate("document.querySelector('[data-lp-merge]').click()");
+    await browser.wait("document.querySelector('#notice')?.textContent.includes('mergée')", "Direct Merge succeeds after confirmation");
     assert.equal(mergedCalled, true);
     assert.equal(browser.events.length, 0, "Zero runtime exceptions");
   } finally {

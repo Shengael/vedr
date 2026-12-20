@@ -133,6 +133,25 @@ export function createNetworkDialog({ $, invoke, git, repo, session, busy, onUpd
     required("#clone-destination", "code").textContent = root + "/" + name.value.trim();
   }
 
+  function updateCrossBranchWarning() {
+    const warn = $("#network-cross-branch-warning");
+    if (!(warn instanceof HTMLElement)) return;
+    const localBranch = repo()?.branch || "";
+    const targetBranch = branch.value.trim();
+    const mismatch = operation === "push" && Boolean(localBranch) && Boolean(targetBranch) && targetBranch !== localBranch;
+    warn.hidden = !mismatch;
+    if (mismatch) {
+      const msgEl = warn.querySelector("[data-cross-branch-text]");
+      const useBtn = warn.querySelector("[data-use-local-branch]");
+      if (msgEl) {
+        msgEl.textContent = "Attention : vous publiez « " + localBranch + " » vers une branche distante différente (« " + targetBranch + " »).";
+      }
+      if (useBtn) {
+        useBtn.textContent = "Utiliser « " + localBranch + " »";
+      }
+    }
+  }
+
   function updateRemote() {
     if (!options) return;
     const selected = options.remotes.find(({ name }) => name === remote.value);
@@ -143,6 +162,7 @@ export function createNetworkDialog({ $, invoke, git, repo, session, busy, onUpd
     upstream.checked = !options.hasUpstream;
     required("#push-upstream-label", "label").hidden = operation !== "push" || !destination;
     showError(destination ? "" : "Ce dépôt distant ne possède pas d’URL utilisable pour cette opération. Vérifiez sa configuration Git.");
+    updateCrossBranchWarning();
     updateSubmit();
   }
 
@@ -197,7 +217,9 @@ export function createNetworkDialog({ $, invoke, git, repo, session, busy, onUpd
     required("#network-choices", "div").hidden = true;
     required("#network-target", "dl").hidden = true;
     required("#push-upstream-label", "label").hidden = true;
-    required("#network-auth", "details").open = clone;
+    const warn = $("#network-cross-branch-warning");
+    if (warn instanceof HTMLElement) warn.hidden = true;
+    required("#network-auth", "details").open = false;
     required("#network-repository", "code").textContent = current?.path || "";
     required("#network-local-branch", "code").textContent = current?.branch || "HEAD détachée";
     required("#network-url-label", "dt").textContent = kind === "push" ? "Destination du push" : "Source du pull";
@@ -287,7 +309,11 @@ export function createNetworkDialog({ $, invoke, git, repo, session, busy, onUpd
         ? { opened: await (/** @type {Promise<import("./app-types.js").Opened>} */ (invoke("clone_repository", params))), message: "Clonage terminé." }
         : await git(push ? "pushBranch" : "pullBranch", params);
     } catch (error) {
-      showError(error instanceof Error ? error.message : String(error));
+      const msg = error instanceof Error ? error.message : String(error);
+      showError(msg);
+      if (/auth|401|403|permission|denied|refus|accès|ssh|credential|token/i.test(msg)) {
+        required("#network-auth", "details").open = true;
+      }
       showProgress();
       cancel.focus();
       return;
@@ -307,6 +333,7 @@ export function createNetworkDialog({ $, invoke, git, repo, session, busy, onUpd
     control.addEventListener("input", () => {
       if (control === name) nameEdited = Boolean(name.value.trim());
       if (control === source && !nameEdited) name.value = suggestedFolder(source.value);
+      if (control === branch) updateCrossBranchWarning();
       if (operation === "clone" || url.textContent) showError("");
       updateDestination();
       updateSubmit();
@@ -315,6 +342,15 @@ export function createNetworkDialog({ $, invoke, git, repo, session, busy, onUpd
   remote.addEventListener("change", updateRemote);
   chooseParent.addEventListener("click", () => { void selectParent(); });
   cancel.addEventListener("click", () => { dialog.close(); });
+  dialog.querySelector("[data-network-close]")?.addEventListener("click", () => { if (!cancel.disabled) dialog.close(); });
+  dialog.querySelector("[data-use-local-branch]")?.addEventListener("click", () => {
+    const localBranch = repo()?.branch;
+    if (!localBranch) return;
+    branch.value = localBranch;
+    updateCrossBranchWarning();
+    updateSubmit();
+    branch.focus();
+  });
   dialog.addEventListener("cancel", (event) => {
     if (cancel.disabled) event.preventDefault();
   });
@@ -328,7 +364,7 @@ export function createNetworkDialog({ $, invoke, git, repo, session, busy, onUpd
   });
   function syncCloneProviderUi() {
     $("#clone-providers")?.querySelectorAll("[data-clone-provider]").forEach((btn) => {
-      if (btn instanceof HTMLElement) btn.setAttribute("aria-pressed", String(btn.dataset.cloneProvider === activeCloneProvider));
+      if (btn instanceof HTMLElement) btn.setAttribute("aria-selected", String(btn.dataset.cloneProvider === activeCloneProvider));
     });
     const isForge = activeCloneProvider !== "url";
     forgePicker.hidden = !isForge;

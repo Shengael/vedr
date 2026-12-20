@@ -22,15 +22,31 @@
 }
 
 .ui-field,
-:where(.vedr-dialog input:not([type="checkbox"]), .vedr-dialog select, .vedr-dialog textarea) {
+:where(
+  .vedr-dialog input:not([type="checkbox"]):not([type="color"]),
+  .vedr-dialog select,
+  .vedr-dialog textarea,
+  .pm-form input:not([type="checkbox"]):not([type="color"]),
+  .pm-form select,
+  .pm-form textarea,
+  .launchpad-view select,
+  .launchpad-view input[type="search"]
+) {
   min-width: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control, var(--border));
   border-radius: var(--radius-control);
   background: var(--canvas);
   color: var(--text);
 }
 
-:is(.ui-field, .vedr-dialog input, .vedr-dialog textarea)::placeholder { color: var(--muted); }
+:is(
+  .ui-field,
+  .vedr-dialog input,
+  .vedr-dialog textarea,
+  .pm-form input,
+  .pm-form textarea,
+  .launchpad-view input[type="search"]
+)::placeholder { color: var(--muted); opacity: 1; }
 .ui-field:focus-visible { border-color: var(--border-emphasis); }
 
 
@@ -61,7 +77,7 @@ button { cursor: pointer; }
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control, var(--border));
   background: var(--panel);
   border-radius: var(--radius-control);
   font-size: var(--type-control);
@@ -83,12 +99,14 @@ button { cursor: pointer; }
   border-color: var(--border-strong);
 }
 .button:is(.compare-button, .button-primary) {
-  background: var(--selected);
-  border-color: var(--border-selected);
+  background: var(--primary-bg, var(--selected));
+  border-color: var(--primary-border, var(--border-selected));
+  color: var(--primary-text, var(--text));
+  font-weight: 600;
 }
 .button:is(.compare-button, .button-primary):not(:disabled):hover {
-  background: color-mix(in srgb, var(--selected) 78%, var(--teal));
-  border-color: var(--border-emphasis);
+  background: var(--primary-bg-hover, color-mix(in srgb, var(--selected) 78%, var(--teal)));
+  border-color: var(--primary-border, var(--border-emphasis));
 }
 .button.danger {
   border-color: color-mix(in srgb, var(--delete) 65%, var(--border));

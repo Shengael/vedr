@@ -191,29 +191,34 @@ test("Jalon 3: Profile switcher, Identity guardrail before commit, Forge account
     });
     await browser.wait("document.querySelector('#profile-switcher-btn')?.textContent.includes('Affluences')", "Profile switcher renders Affluences");
 
-    // Open Profiles modal and set Affluences identity email to pro@affluences.com
+    // Open Preferences -> Profiles and set Affluences identity email to pro@affluences.com
     await browser.evaluate("document.querySelector('#profile-switcher-btn').click()");
-    await browser.evaluate("document.querySelector('[data-open-profiles-modal=\"profiles\"]').click()");
-    await browser.wait("document.querySelector('#profiles-dialog').open", "Profiles modal opens");
+    await browser.evaluate("document.querySelector('[data-open-settings=\"profiles\"]').click()");
+    await browser.wait("document.querySelector('[data-set-edit-profile]') !== null", "Profiles section opens");
+    await browser.evaluate("document.querySelector('[data-set-edit-profile]').click()");
+    await browser.wait("document.querySelector('#set-profile-form') !== null", "Profile editor form opens");
     await browser.evaluate(`
-      document.querySelector('#pm-profile-form input[name="gitName"]').value = 'Alex Pro';
-      document.querySelector('#pm-profile-form input[name="gitEmail"]').value = 'pro@affluences.com';
-      document.querySelector('#pm-profile-form button[type="submit"]').click();
+      document.querySelector('#set-profile-form input[name="gitName"]').value = 'Alex Pro';
+      document.querySelector('#set-profile-form input[name="gitEmail"]').value = 'pro@affluences.com';
+      document.querySelector('#set-profile-form button[type="submit"]').click();
     `);
-    await browser.wait("document.querySelector('#pm-feedback')?.textContent.includes('enregistré')", "Profile saved");
+    await browser.wait("document.querySelector('#settings-feedback')?.textContent.includes('enregistré')", "Profile saved");
 
-    // Connect mock GitLab account in Keychain & test connection
-    await browser.evaluate("document.querySelector('[data-pm-tab=\"accounts\"]').click()");
+    // Connect mock GitLab account in Keychain & test connection via unified Preferences -> Integrations
+    await browser.evaluate("document.querySelector('[data-settings-nav=\"integrations\"]').click()");
+    await browser.wait("document.querySelector('[data-int-provider=\"gitlab-self\"]') !== null", "Integrations tabs ready");
+    await browser.evaluate("document.querySelector('[data-int-provider=\"gitlab-self\"]').click()");
+    await browser.wait("document.querySelector('#set-integration-form') !== null", "GitLab PAT form ready");
     await browser.evaluate(`
-      document.querySelector('#pm-account-form input[name="name"]').value = 'Mock GitLab';
-      document.querySelector('#pm-account-form input[name="baseUrl"]').value = ${JSON.stringify(forgeUrl)};
-      document.querySelector('#pm-account-form input[name="token"]').value = 'glpat-demo';
-      document.querySelector('#pm-account-form').requestSubmit();
+      document.querySelector('#set-integration-form input[name="name"]').value = 'Mock GitLab';
+      document.querySelector('#set-integration-form input[name="baseUrl"]').value = ${JSON.stringify(forgeUrl)};
+      document.querySelector('#set-integration-form input[name="token"]').value = 'glpat-demo';
+      document.querySelector('#set-integration-form').requestSubmit();
     `);
-    await browser.wait("document.querySelector('[data-pm-test-account]') !== null", "GitLab account added");
-    await browser.evaluate("document.querySelector('[data-pm-test-account]').click()");
-    await browser.wait("document.querySelector('#pm-feedback')?.textContent.includes('@alex')", "GitLab connection tested successfully");
-    await browser.evaluate("document.querySelector('[data-pm-close]').click()");
+    await browser.wait("document.querySelector('[data-int-test]') !== null", "GitLab account added");
+    await browser.evaluate("document.querySelector('[data-int-test]').click()");
+    await browser.wait("document.querySelector('#settings-feedback')?.textContent.includes('@alex')", "GitLab connection tested successfully");
+    await browser.evaluate("document.querySelector('#settings-exit').click()");
 
     // Open repo, click WIP, open Commit dialog -> Identity Guardrail Banner triggers!
     await browser.evaluate("document.querySelector('#welcome-open').click()");

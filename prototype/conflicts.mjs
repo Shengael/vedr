@@ -155,6 +155,17 @@ export function createConflictsController({ $, esc, icon, git, onReload, onStatu
       )
       .join("");
 
+    const kindLabel = {
+      delete_modify: "supprimé d’un côté, modifié de l’autre",
+      both_deleted: "supprimé des deux côtés",
+    };
+    const choiceLabel = (/** @type {string} */ c) => {
+      if (c === "ours") return file.oursLabel;
+      if (c === "theirs") return file.theirsLabel;
+      if (c === "both") return "Les deux";
+      if (c === "theirs_first") return file.theirsLabel + " puis " + file.oursLabel;
+      return c;
+    };
     let editorHtml;
     if (file.binary || file.kind === "delete_modify" || file.kind === "both_deleted") {
       editorHtml =
@@ -162,7 +173,9 @@ export function createConflictsController({ $, esc, icon, git, onReload, onStatu
         "<p><strong>" +
         (file.binary
           ? "Conflit sur fichier binaire"
-          : "Conflit suppression / modification (" + esc(file.kind) + ")") +
+          : "Conflit suppression / modification (" +
+            esc(kindLabel[/** @type {keyof typeof kindLabel} */ (file.kind)] || file.kind) +
+            ")") +
         "</strong></p>" +
         "<p>Choisissez la version à conserver pour marquer ce fichier comme résolu :</p>" +
         '<div class="conflict-special-actions">' +
@@ -181,7 +194,9 @@ export function createConflictsController({ $, esc, icon, git, onReload, onStatu
         esc(file.oursLabel) +
         ' · <kbd>2</kbd> ' +
         esc(file.theirsLabel) +
-        ' · <kbd>3</kbd> Les deux · <kbd>4</kbd> Theirs d’abord</div>' +
+        ' · <kbd>3</kbd> Les deux · <kbd>4</kbd> ' +
+        esc(file.theirsLabel) +
+        " d’abord</div>" +
         '<div class="conflict-blocks">' +
         file.blocks
           .map((block) => {
@@ -191,6 +206,15 @@ export function createConflictsController({ $, esc, icon, git, onReload, onStatu
             const idx = cBlocks.findIndex((b) => b.id === block.id);
             const selected = choices.get(block.id);
             const active = idx === activeBlockIndex;
+            const resolvedPreview = selected
+              ? selected === "ours"
+                ? block.ours
+                : selected === "theirs"
+                  ? block.theirs
+                  : selected === "both"
+                    ? [block.ours, block.theirs].filter(Boolean).join("\n")
+                    : [block.theirs, block.ours].filter(Boolean).join("\n")
+              : null;
             return (
               '<div class="conflict-hunk' +
               (active ? " is-active" : "") +
@@ -201,7 +225,7 @@ export function createConflictsController({ $, esc, icon, git, onReload, onStatu
               '<div class="conflict-hunk-bar">' +
               "<span>Conflit #" +
               (String(idx + 1)) +
-              (selected ? " · Résolu (" + esc(selected) + ")" : "") +
+              (selected ? " · Résolu (" + esc(choiceLabel(selected)) + ")" : "") +
               "</span>" +
               '<div class="conflict-hunk-btns">' +
               '<button type="button" class="button" data-cf-pick="ours" data-block="' +
@@ -227,7 +251,9 @@ export function createConflictsController({ $, esc, icon, git, onReload, onStatu
               String(block.id) +
               '" aria-pressed="' +
               String(selected === "theirs_first") +
-              '">4 · Theirs d’abord</button>' +
+              '">4 · ' +
+              esc(file.theirsLabel) +
+              " d’abord</button>" +
               "</div></div>" +
               '<div class="conflict-sides">' +
               '<div class="conflict-side ours"><header>' +
@@ -240,7 +266,13 @@ export function createConflictsController({ $, esc, icon, git, onReload, onStatu
               "</header><pre>" +
               esc(block.theirs || "(vide)") +
               "</pre></div>" +
-              "</div></div>"
+              "</div>" +
+              (resolvedPreview !== null
+                ? '<div class="conflict-preview"><header>Résultat retenu</header><pre>' +
+                  esc(resolvedPreview || "(vide)") +
+                  "</pre></div>"
+                : "") +
+              "</div>"
             );
           })
           .join("") +

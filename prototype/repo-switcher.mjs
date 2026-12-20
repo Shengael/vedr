@@ -29,13 +29,18 @@ export function createRepoSwitcher({
     for (const s of snap?.summaries || []) {
       summaries.set(s.path, s);
     }
+    /** @param {string} p */
+    const canonicalPath = (p) =>
+      p.replace(/\/+$/, "").replace(/^\/private(\/(?:tmp|var)\b)/, "$1");
     const seen = new Set();
     /** @type {{name:string, path:string, branch:string, group:string}[]} */
     const ordered = [];
     /** @param {string} repoPath */
     const pushPath = (repoPath) => {
-      if (!repoPath || seen.has(repoPath)) return;
-      seen.add(repoPath);
+      if (!repoPath) return;
+      const key = canonicalPath(repoPath);
+      if (seen.has(key)) return;
+      seen.add(key);
       const s = summaries.get(repoPath);
       const tab = tabs.findByPath(repoPath);
       // Exclude missing/errored directories and linked worktrees from the project selector.
@@ -90,6 +95,7 @@ export function createRepoSwitcher({
         ? "Résultats (" + String(repos.length) + ")"
         : "Récemment ouverts";
     }
+    const currentKey = currentPath ? currentPath.replace(/\/+$/, "").replace(/^\/private(\/(?:tmp|var)\b)/, "$1") : null;
     if (listEl) {
       if (!visible.length) {
         listEl.innerHTML =
@@ -101,7 +107,8 @@ export function createRepoSwitcher({
       } else {
         listEl.innerHTML = visible
           .map((item, idx) => {
-            const isCurrent = item.path === currentPath;
+            const itemKey = item.path.replace(/\/+$/, "").replace(/^\/private(\/(?:tmp|var)\b)/, "$1");
+            const isCurrent = currentKey !== null && itemKey === currentKey;
             const isActive = idx === selectedIndex;
             return (
               '<button type="button" class="repo-switcher-item' +
@@ -117,10 +124,10 @@ export function createRepoSwitcher({
               '<span class="repo-switcher-item-name">' +
               esc(item.name) +
               "</span>" +
+              (isCurrent ? '<span class="repo-switcher-active-pill" aria-label="Dépôt actif">✓</span>' : "") +
               "</span>" +
               '<span class="repo-switcher-item-meta">' +
               (item.branch ? esc(item.branch) : esc(item.group)) +
-              (isCurrent ? " · actif" : "") +
               "</span>" +
               "</button>"
             );

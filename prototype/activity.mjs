@@ -1,12 +1,12 @@
 // Activity Logs drawer/modal + Dedicated Git Hook Failed diagnostic modal.
 
-/** @typedef {{command: string, durationMs: number, exitCode: number, ok: boolean, stdout: string, stderr: string, hookFailed: string | null}} ActivityEntry */
+/** @typedef {{command: string, durationMs: number, exitCode: number, ok: boolean, stdout: string, stderr: string, hookFailed: string | null, timestamp?: number}} ActivityEntry */
 /** @typedef {() => void | Promise<void>} Retry */
 /**
  * @param {{
  *   $: (selector: string) => Element | null,
  *   esc: (value: string) => string,
- *   icon: (name: string) => string,
+ *   icon: (name: string, small?: boolean) => string,
  *   git: ((command: "activityLogs", options: {limit: number}) => Promise<ActivityEntry[] | null | undefined>) &
  *        ((command: "clearActivityLogs") => Promise<unknown>),
  *   onStatus?: (message: string) => void,
@@ -30,6 +30,8 @@ export function createActivityController({ $, esc, icon, git, onStatus }) {
     }
     renderLogs();
     if (!logsDialog.open) logsDialog.showModal();
+    const filterEl = logsDialog.querySelector("#activity-filter");
+    if (filterEl instanceof HTMLInputElement) filterEl.focus();
   }
 
   function renderLogs() {
@@ -42,6 +44,14 @@ export function createActivityController({ $, esc, icon, git, onStatus }) {
         e.stderr.toLowerCase().includes(needle) ||
         e.stdout.toLowerCase().includes(needle)
     );
+    /** @param {number | undefined} ts */
+    const formatTime = (ts) => {
+      if (!ts) return "";
+      const d = new Date(ts > 1e12 ? ts : ts * 1000);
+      return Number.isNaN(d.getTime())
+        ? ""
+        : d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    };
     const rowsHtml = shown.length
       ? shown
           .map(
@@ -49,6 +59,7 @@ export function createActivityController({ $, esc, icon, git, onStatus }) {
               '<details class="activity-row' +
               (e.ok ? "" : " is-err") +
               '"><summary>' +
+              icon("chev", true) +
               '<span class="activity-badge ' +
               (e.ok ? "ok" : e.hookFailed ? "hook" : "err") +
               '">' +
@@ -57,6 +68,7 @@ export function createActivityController({ $, esc, icon, git, onStatus }) {
               '<code class="activity-cmd">' +
               esc(e.command) +
               "</code>" +
+              (e.timestamp ? '<span class="activity-time">' + esc(formatTime(e.timestamp)) + "</span>" : "") +
               '<span class="activity-dur">' +
               String(e.durationMs) +
               " ms</span></summary>" +
@@ -70,13 +82,13 @@ export function createActivityController({ $, esc, icon, git, onStatus }) {
       : '<p class="dialog-hint">Aucune commande Git enregistrée pour l’instant.</p>';
 
     logsDialog.innerHTML =
-      '<div class="pm-header"><h2>Activity Logs (' +
+      '<div class="pm-header"><h2>Journal d’activité (' +
       String(shown.length) +
       ')</h2><button type="button" class="icon-button" data-act-close aria-label="Fermer">' +
       icon("close") +
       "</button></div>" +
       '<div class="activity-bar">' +
-      '<input id="activity-filter" type="search" placeholder="Filtrer les commandes Git…" value="' +
+      '<input id="activity-filter" type="search" aria-label="Filtrer les commandes Git" placeholder="Filtrer les commandes Git…" value="' +
       esc(filter) +
       '">' +
       '<button type="button" class="button" data-act-refresh>Actualiser</button>' +

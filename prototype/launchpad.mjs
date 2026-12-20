@@ -83,6 +83,17 @@ export function createLaunchpadController({
       return;
     }
     const items = feed?.inAppNotifications || [];
+    const unreadCount = items.filter((n) => !n.read).length;
+    /** @param {number} ts */
+    const formatRelative = (ts) => {
+      if (!ts) return "";
+      const sec = Math.max(0, Math.round((Date.now() - ts * 1000) / 1000));
+      if (sec < 60) return "à l’instant";
+      const min = Math.round(sec / 60);
+      if (min < 60) return "il y a " + String(min) + " min";
+      const h = Math.round(min / 60);
+      return h < 24 ? "il y a " + String(h) + " h" : "il y a " + String(Math.round(h / 24)) + " j";
+    };
     const listHtml = items.length
       ? items
           .map(
@@ -101,6 +112,7 @@ export function createLaunchpadController({
               "</strong>" +
               '<span class="notif-sub">' +
               esc(n.subtitle) +
+              (n.timestamp ? " · " + formatRelative(n.timestamp) : "") +
               "</span></span></button>"
           )
           .join("")
@@ -110,8 +122,12 @@ export function createLaunchpadController({
       '<div class="notif-head">' +
       "<strong>Notifications MR / PR</strong>" +
       '<div class="notif-head-actions">' +
-      '<button type="button" class="button sidebar-mini-btn" data-notif-action="read-all">Tout lu</button>' +
-      '<button type="button" class="button sidebar-mini-btn" data-notif-action="clear">Effacer</button>' +
+      '<button type="button" class="button sidebar-mini-btn" data-notif-action="read-all"' +
+      (unreadCount === 0 ? " disabled" : "") +
+      ">Tout lu</button>" +
+      '<button type="button" class="button sidebar-mini-btn" data-notif-action="clear"' +
+      (items.length === 0 ? " disabled" : "") +
+      ">Effacer</button>" +
       "</div></div>" +
       '<div class="notif-list">' +
       listHtml +
@@ -129,8 +145,8 @@ export function createLaunchpadController({
   async function refresh({ silent = false } = {}) {
     if (!invoke || loading) return;
     loading = true;
-    if (!silent) render();
     try {
+      if (!silent) render();
       const data = await call("getFeed", {
         profileId: getActiveProfileId?.() || null,
         workspaceId: workspaceFilter === "all" ? null : workspaceFilter,
@@ -154,11 +170,15 @@ export function createLaunchpadController({
       if (!silent) onStatus?.("Launchpad indisponible : " + String(err));
     } finally {
       loading = false;
-      if (!silent || (container && !container.hidden)) render();
+      try {
+        if (!silent || (container && !container.hidden)) render();
+      } catch (renderErr) {
+        onStatus?.("Erreur d’affichage du Launchpad : " + String(renderErr));
+      }
     }
   }
 
-  /** @param {import("./forge-contracts.js").CiState} state */
+  /** @param {import("./forge-contracts.js").CiState | undefined} state */
   function ciPill(state) {
     const map = {
       success: ["ci-ok", "CI ✓"],
@@ -167,7 +187,7 @@ export function createLaunchpadController({
       pending: ["ci-wait", "CI …"],
       none: ["ci-none", "—"],
     };
-    const [cls, text] = map[state];
+    const [cls, text] = (state && state in map ? map[state] : map.none);
     return '<span class="lp-ci ' + cls + '">' + text + "</span>";
   }
 
@@ -181,10 +201,11 @@ export function createLaunchpadController({
           String(mr.deletions ?? 0) +
           "</span></span>"
         : "";
-    const labels = mr.labels
+    const labels = (Array.isArray(mr.labels) ? mr.labels : [])
       .slice(0, 4)
       .map((l) => '<span class="lp-label">' + esc(l) + "</span>")
       .join("");
+    const reviewers = Array.isArray(mr.reviewers) ? mr.reviewers : [];
     const mergeControls = allowMerge
       ? '<div class="lp-merge-group">' +
         '<select class="lp-merge-method" data-lp-method="' +
@@ -198,7 +219,7 @@ export function createLaunchpadController({
         esc(mr.projectPath) +
         '" data-number="' +
         String(mr.number) +
-        '">Merge</button></div>'
+        '">Merger</button></div>'
       : "";
     return (
       '<article class="lp-card' +
@@ -213,7 +234,7 @@ export function createLaunchpadController({
       "</span>" +
       (watched ? '<span class="lp-watched-pill">Suivi</span>' : "") +
       '<code class="lp-ref">' +
-      esc(mr.projectName + mr.reference) +
+      esc((mr.projectName || "") + (mr.reference || "")) +
       "</code>" +
       '<strong class="lp-title">' +
       esc(mr.title) +
@@ -230,7 +251,7 @@ export function createLaunchpadController({
       "</code> → <code>" +
       esc(mr.targetBranch) +
       "</code></span>" +
-      (mr.reviewers.length ? "<span>Reviewers : " + esc(mr.reviewers.join(", ")) + "</span>" : "") +
+      (reviewers.length ? "<span>Relecteurs : " + esc(reviewers.join(", ")) + "</span>" : "") +
       labels +
       "</div></div>" +
       '<div class="lp-card-actions">' +
@@ -245,14 +266,14 @@ export function createLaunchpadController({
       (mr.ciState === "failed" && mr.ciUrl
         ? '<button type="button" class="button" data-lp-open-url="' +
           esc(mr.ciUrl) +
-          '" title="Ouvrir les logs CI dans le navigateur">CI Logs</button>'
+          '" title="Ouvrir les logs CI dans le navigateur">Logs CI</button>'
         : "") +
       '<button type="button" class="button" data-lp-' +
       (snoozed ? "unsnooze" : "snooze") +
       '="' +
       esc(mr.id) +
       '">' +
-      (snoozed ? "Réveiller" : "Snooze") +
+      (snoozed ? "Réactiver" : "Mettre en pause") +
       "</button>" +
       "</div></article>"
     );
@@ -278,9 +299,9 @@ export function createLaunchpadController({
     );
   }
 
-  /** @param {string} entry */
+  /** @param {unknown} entry */
   function bareTarget(entry) {
-    const raw = entry.trim();
+    const raw = typeof entry === "string" ? entry.trim() : "";
     if (raw.startsWith("group:")) return { path: raw.slice(6), isGroup: true };
     if (raw.startsWith("project:")) return { path: raw.slice(8), isGroup: false };
     const knownGroup = (feed?.suggestedTargets || []).some(
@@ -518,24 +539,27 @@ export function createLaunchpadController({
     const watchedMrs = feed?.watchedMrs || [];
     const watchedCount = feed?.watchedProjects.length || 0;
 
+    /** @param {number} n */
+    const countSuffix = (n) => (feed ? ' <span class="lp-tab-count">' + String(n) + "</span>" : "");
     const tabsHtml =
-      '<div class="segmented" role="tablist">' +
+      '<div class="segmented lp-tabs" role="tablist" aria-label="Vues du Launchpad">' +
       [
-        ["mrs", "Mes MR / PR (" + String(mrsTotal) + ")"],
-        ["watched", "Projets suivis (" + String(watchedMrs.length) + ")"],
-        ["wips", "WIPs (" + String(feed?.wips.length || 0) + ")"],
-        ["issues", "My Issues (" + String(feed?.issues.length || 0) + ")"],
-        ["all", "All (" + String(feed?.allMrs.length || 0) + ")"],
-        ["snoozed", "Snoozed (" + String(feed?.snoozedMrs.length || 0) + ")"],
+        ["mrs", "Mes MR / PR", mrsTotal],
+        ["watched", "Projets suivis", watchedMrs.length],
+        ["wips", "WIPs", feed?.wips.length || 0],
+        ["issues", "Mes issues", feed?.issues.length || 0],
+        ["all", "Toutes", feed?.allMrs.length || 0],
+        ["snoozed", "En pause", feed?.snoozedMrs.length || 0],
       ]
         .map(
-          ([id, label]) =>
-            '<button type="button" data-lp-tab="' +
-            id +
-            '" aria-pressed="' +
+          ([id, label, count]) =>
+            '<button type="button" role="tab" data-lp-tab="' +
+            String(id) +
+            '" aria-selected="' +
             String(activeTab === id) +
             '">' +
-            label +
+            String(label) +
+            countSuffix(Number(count)) +
             "</button>"
         )
         .join("") +
@@ -543,15 +567,26 @@ export function createLaunchpadController({
 
     let body;
     if (loading && !feed) {
-      body = '<p class="inspect-note loading-note" role="status">Chargement du Launchpad…</p>';
+      body =
+        '<div class="lp-loading-state" role="status" aria-live="polite">' +
+        '<div class="lp-loading-hero">' +
+        '<span class="lp-spinner" aria-hidden="true"></span>' +
+        '<strong class="lp-loading-title">Synchronisation du Launchpad…</strong>' +
+        '<p class="lp-loading-sub">Récupération des Merge / Pull Requests, issues et WIPs locaux.</p>' +
+        "</div>" +
+        '<div class="lp-skeleton-list" aria-hidden="true">' +
+        '<div class="lp-skeleton-card"><span class="lp-skel-line is-short"></span><span class="lp-skel-line is-long"></span><span class="lp-skel-line is-mid"></span></div>' +
+        '<div class="lp-skeleton-card"><span class="lp-skel-line is-short"></span><span class="lp-skel-line is-long"></span><span class="lp-skel-line is-mid"></span></div>' +
+        '<div class="lp-skeleton-card"><span class="lp-skel-line is-short"></span><span class="lp-skel-line is-long"></span><span class="lp-skel-line is-mid"></span></div>' +
+        "</div></div>";
     } else if (activeTab === "mrs") {
       const priorityHtml = [
-        renderGroup("ready", "Ready to Merge", g.readyToMerge, { allowMerge: true }),
-        renderGroup("failing", "Failing CI", g.failingCi),
-        renderGroup("review", "Needs My Review", g.needsMyReview),
-        renderGroup("unassigned", "Unassigned Reviewers", g.unassignedReviewers),
-        renderGroup("waiting", "Waiting For Review", g.waitingForReview),
-        renderGroup("draft", "Draft", g.draft),
+        renderGroup("ready", "Prêtes à merger", g.readyToMerge, { allowMerge: true }),
+        renderGroup("failing", "CI en échec", g.failingCi),
+        renderGroup("review", "À relire", g.needsMyReview),
+        renderGroup("unassigned", "Sans relecteur", g.unassignedReviewers),
+        renderGroup("waiting", "En attente de revue", g.waitingForReview),
+        renderGroup("draft", "Brouillons", g.draft),
       ]
         .filter(Boolean)
         .join("");
@@ -563,7 +598,9 @@ export function createLaunchpadController({
       );
       body =
         priorityHtml + watchedSection ||
-        '<p class="inspect-note">Aucune MR/PR ouverte. Connectez un compte GitLab ou GitHub ou ajoutez des projets à votre Whitelist.</p>';
+        '<div class="lp-empty-state"><p>Aucune MR / PR ouverte. Connectez un compte GitLab ou GitHub ou ajoutez des projets à votre Whitelist.</p>' +
+        '<div class="lp-empty-actions"><button type="button" class="button compare-button" data-lp-open-integrations>Configurer GitLab / GitHub…</button>' +
+        '<button type="button" class="button" data-lp-toggle-wl>Gérer la Whitelist</button></div></div>';
     } else if (activeTab === "watched") {
       body = watchedMrs.length
         ? '<div class="lp-group-body">' +
@@ -579,26 +616,29 @@ export function createLaunchpadController({
       body = wips.length
         ? '<div class="hub-section"><div class="hub-section-body">' +
           wips
-            .map(
-              (s) =>
+            .map((s) => {
+              const modCount = s.wipStaged + s.wipUnstaged;
+              return (
                 '<div class="hub-repo-row"><button type="button" class="hub-repo-open" data-lp-open-repo="' +
                 esc(s.path) +
                 '">' +
                 icon(s.isWorktree ? "worktree" : "folder", true) +
                 '<span class="hub-repo-ident"><strong class="hub-repo-name">' +
                 esc(s.name) +
-                '</strong><span class="hub-repo-group">' +
+                '</strong><span class="hub-repo-group" title="' +
+                esc(s.path) +
+                '">' +
                 esc(s.group || s.path) +
                 '</span></span><span class="hub-repo-branch">' +
                 icon("branch", true) +
                 "<span>" +
                 esc(s.branch || "") +
-                '</span></span><span class="hub-repo-metrics"><span class="hub-wip-mod">✎ ' +
-                String(s.wipStaged + s.wipUnstaged) +
-                '</span> <span class="hub-wip-add">+ ' +
-                String(s.wipUntracked) +
-                "</span></span></button></div>"
-            )
+                '</span></span><span class="hub-repo-metrics">' +
+                (modCount > 0 ? '<span class="hub-wip-mod">✎ ' + String(modCount) + "</span>" : "") +
+                (s.wipUntracked > 0 ? '<span class="hub-wip-add">+ ' + String(s.wipUntracked) + "</span>" : "") +
+                "</span></button></div>"
+              );
+            })
             .join("") +
           "</div></div>"
         : '<p class="inspect-note">Aucun dépôt avec modifications locales dans le Workspace actif.</p>';
@@ -638,28 +678,39 @@ export function createLaunchpadController({
         ? '<div class="lp-group-body">' +
           feed.allMrs.map((mr) => renderMrCard(mr, { allowMerge: mr.mergeable && !mr.draft })).join("") +
           "</div>"
-        : '<p class="inspect-note">Aucune MR/PR.</p>';
+        : '<p class="inspect-note">Aucune MR / PR.</p>';
     } else {
       body = feed?.snoozedMrs.length
         ? '<div class="lp-group-body">' +
           feed.snoozedMrs.map((mr) => renderMrCard(mr, { snoozed: true })).join("") +
           "</div>"
-        : '<p class="inspect-note">Aucun élément mis en pause (Snoozed).</p>';
+        : '<p class="inspect-note">Aucun élément mis en pause.</p>';
     }
 
     const errorsHtml = feed?.errors.length
       ? '<div class="dialog-error">' + feed.errors.map(esc).join("\n") + "</div>"
       : "";
+    const hasActiveFilters =
+      workspaceFilter !== "all" || forgeFilter !== "all" || Boolean(labelFilter) || Boolean(textFilter);
 
     container.innerHTML =
-      '<div class="hub-toolbar">' +
-      '<div class="hub-heading"><h1>Launchpad</h1>' +
+      '<div class="lp-header">' +
+      '<div class="lp-header-top">' +
+      '<div class="lp-title-row"><h1>Launchpad</h1>' +
       tabsHtml +
       "</div>" +
-      '<div class="hub-toolbar-actions">' +
+      '<button type="button" class="button" data-lp-refresh' +
+      (loading ? ' disabled aria-busy="true"' : "") +
+      ">" +
+      (loading ? "Actualisation…" : "Actualiser") +
+      "</button>" +
+      "</div>" +
+      '<div class="lp-header-filters">' +
       '<button type="button" id="lp-whitelist-toggle" class="button' +
       (whitelistOpen ? " compare-button" : "") +
-      '" data-lp-toggle-wl>Whitelist (' +
+      '" data-lp-toggle-wl aria-expanded="' +
+      String(whitelistOpen) +
+      '">Whitelist (' +
       String(watchedCount) +
       ")</button>" +
       '<select id="lp-workspace-filter" aria-label="Filtrer par Workspace"><option value="all">Tous les Workspaces</option>' +
@@ -688,17 +739,16 @@ export function createLaunchpadController({
         )
         .join("") +
       "</select>" +
-      '<input id="lp-label-filter" type="search" placeholder="Label…" value="' +
+      '<input id="lp-label-filter" type="search" aria-label="Filtrer par label" placeholder="Label…" value="' +
       esc(labelFilter) +
       '">' +
-      '<input id="lp-text-filter" type="search" placeholder="Filtrer MR/PR…" value="' +
+      '<input id="lp-text-filter" type="search" aria-label="Filtrer les MR et PR" placeholder="Filtrer MR / PR…" value="' +
       esc(textFilter) +
       '">' +
-      '<button type="button" class="button" data-lp-refresh' +
-      (loading ? ' disabled aria-busy="true"' : "") +
-      ">" +
-      (loading ? "Actualisation…" : "Actualiser") +
-      "</button></div></div>" +
+      (hasActiveFilters
+        ? '<button type="button" class="button" data-lp-reset-filters>Réinitialiser</button>'
+        : "") +
+      "</div></div>" +
       renderWhitelistPanel() +
       errorsHtml +
       '<div class="lp-content">' +
@@ -724,6 +774,14 @@ export function createLaunchpadController({
         await addWhitelistEntry(btn.dataset.wlPick);
       } else if (btn.dataset.wlRemove) {
         await removeWhitelistEntry(btn.dataset.wlRemove);
+      } else if (btn.hasAttribute("data-lp-reset-filters")) {
+        workspaceFilter = "all";
+        forgeFilter = "all";
+        labelFilter = "";
+        textFilter = "";
+        await refresh();
+      } else if (btn.hasAttribute("data-lp-open-integrations")) {
+        window.dispatchEvent(new CustomEvent("vedr:open-settings", { detail: { section: "integrations" } }));
       } else if (btn.hasAttribute("data-lp-refresh")) {
         await refresh();
       } else if (btn.dataset.lpOpenRepo) {
@@ -744,6 +802,18 @@ export function createLaunchpadController({
         const id = btn.dataset.lpMerge;
         const select = container.querySelector('[data-lp-method="' + id.replace(/"/g, '\\"') + '"]');
         const method = select instanceof HTMLSelectElement ? select.value || "merge" : "merge";
+        if (btn.dataset.lpMergeArmed !== "true") {
+          btn.dataset.lpMergeArmed = "true";
+          btn.textContent = "Confirmer " + method + " ?";
+          setTimeout(() => {
+            if (btn.isConnected && btn.dataset.lpMergeArmed === "true") {
+              delete btn.dataset.lpMergeArmed;
+              btn.textContent = "Merger";
+            }
+          }, 4500);
+          return;
+        }
+        delete btn.dataset.lpMergeArmed;
         try {
           const msg = await call("mergeMr", {
             accountId: btn.dataset.account,

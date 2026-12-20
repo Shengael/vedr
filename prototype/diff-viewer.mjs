@@ -324,8 +324,8 @@ export function renderFileTreeHtml(files, activeKey, fileSelectionKey, iconFn) {
         iconFn("file", true) +
         '<span class="file-name">' +
         esc(file.leafName) +
-        '</span><span class="change-count status-' +
-        esc((file.status || "M")[0].toLowerCase()) +
+        '</span><span class="change-count is-status-' +
+        esc((file.status || "M")[0].toUpperCase()) +
         '">' +
         esc(file.status || "M") +
         "</span></button>";
