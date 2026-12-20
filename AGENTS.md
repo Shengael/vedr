@@ -12,6 +12,10 @@ Vedr is a native macOS Git desktop client built with **Rust (edition 2024) + Tau
   - Integrated terminal uses POSIX `libc::openpty` (`src-tauri/src/terminal.rs`).
 - **Tauri 2 window capabilities:** Keep `src-tauri/capabilities/default.json` aligned with window drag/resize/maximize permissions (`core:window:allow-start-dragging`, `core:window:allow-internal-toggle-maximize`, etc.) for the integrated macOS `Overlay` titlebar.
 
+- **Strict frontend checks.** Keep TypeScript strict with checkJs and noEmit, ESLint strictTypeChecked and zero warnings. Update JSDoc and the matching `.d.ts` contracts when Rust IPC responses change.
+- **Rust safety.** Keep unsafe code denied by default. Scope unavoidable FFI exceptions to the smallest function, document invariants with `// SAFETY:` and test the safe wrapper. Prefer injected paths or child-process environments for tests.
+- **Themes.** Define palettes in `prototype/themes.css`, register IDs in `prototype/themes.mjs`, and share component rules through `prototype/design-system.css`. Check the application and demo.
+
 ## Strict Environment Isolation (`prod` / `dev` / `test`)
 
 **Never pollute the user's production state** (`~/Library/Application Support/app.vedr.client/` or the real macOS Keychain service `app.vedr.client`) during development or tests:
@@ -24,7 +28,14 @@ Vedr is a native macOS Git desktop client built with **Rust (edition 2024) + Tau
 ## Build & Verification Commands
 
 ```sh
-# Rust format + 70 Rust tests + 14 JS unit tests
+# Development checks only. The app loads ES modules directly.
+npm ci --strict-peer-deps --ignore-scripts
+npm run check:frontend
+
+# Same checks as macOS CI, including all test suites
+./scripts/quality.sh
+
+# Rust formatting, Rust tests and Node unit tests
 ./scripts/test.sh
 
 # Full suite including all 10 Chrome E2E suites (real Rust session via ui_bridge)

@@ -1,5 +1,7 @@
 # Vedr
 
+[![Vedr quality](https://github.com/Shengael/vedr/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/Shengael/vedr/actions/workflows/quality.yml)
+
 Vedr est un client Git de bureau natif pour macOS conçu pour explorer, comparer, modifier l’historique et piloter un parc multi-dépôts GitLab et GitHub au quotidien. Il ouvre les dépôts ordinaires, les worktrees liés et les dépôts nus. Le bundle local se construit et se teste sur Apple Silicon.
 
 - [Multi-dépôts, onglets et Launchpad](#multi-dépôts-onglets-et-launchpad) · [Graphe, inspecteur droit et diff plein écran](#graphe-inspecteur-droit-et-diff-plein-écran)
@@ -104,7 +106,9 @@ Depuis **Opérations** au-dessus du graphe (sur une branche locale propre) :
 | Pour modifier | Point de départ |
 | --- | --- |
 | Fenêtre, onglets, layout et contrôleur principal | [app.html](prototype/app.html), [app.mjs](prototype/app.mjs), [app.css](prototype/app.css), [tabs.mjs](prototype/tabs.mjs) |
-| Démo statique et tokens partagés | [index.html](prototype/index.html), [vedr.js](prototype/vedr.js), [vedr.css](prototype/vedr.css) |
+| Thèmes et composants | [Palettes](prototype/themes.css), [primitives](prototype/design-system.css), [registre](prototype/themes.mjs) |
+| Sauvegarde des préférences | [File des modifications](prototype/preferences.mjs), [contrat IPC](prototype/preferences.d.ts), [gestionnaire Rust](src-tauri/src/settings.rs), [écriture atomique](src-tauri/src/persistence.rs) |
+| Démo statique et styles partagés | [index.html](prototype/index.html), [vedr.js](prototype/vedr.js), [vedr.css](prototype/vedr.css) |
 | Graphe, voies, branches et diff riche | [git-graph.mjs](prototype/git-graph.mjs), [branch-tree.mjs](prototype/branch-tree.mjs), [diff-viewer.mjs](prototype/diff-viewer.mjs) |
 | Repo Management, workspaces et sélecteur rapide | [repo-hub.mjs](prototype/repo-hub.mjs), [repo-switcher.mjs](prototype/repo-switcher.mjs), [workspace.rs](src-tauri/src/workspace.rs) |
 | Profils, Préférences, OAuth, Keychain et Forges | [profiles.mjs](prototype/profiles.mjs), [settings.mjs](prototype/settings.mjs), [profiles.rs](src-tauri/src/profiles.rs), [identity.rs](src-tauri/src/identity.rs), [settings.rs](src-tauri/src/settings.rs), [keychain.rs](src-tauri/src/keychain.rs), [oauth.rs](src-tauri/src/oauth.rs), [forge.rs](src-tauri/src/forge.rs) |
@@ -117,9 +121,22 @@ Depuis **Opérations** au-dessus du graphe (sur une branche locale propre) :
 
 Prérequis sur macOS : Xcode Command Line Tools (`/usr/bin/git`, `/usr/bin/openssl`, `/usr/bin/curl`), Rust 1.100.1 (édition 2024, Cargo, Clippy et rustfmt), Node.js 26.15.1 et npm 12.2.3, Google Chrome (pour `--ui`) et Python 3 (pour le test natif WKWebView).
 
+### Premier lancement depuis les sources
+
+Sur un Mac Apple Silicon équipé des outils ci-dessus, construire une version locale isolée de la production.
+
+```sh
+git clone https://github.com/Shengael/vedr.git
+cd vedr
+./scripts/build-macos.sh dev
+open "dist/Vedr Dev.app"
+```
+
+Le premier build télécharge les dépendances Cargo. Le script signe le bundle localement et vérifie sa signature. Pour la version de production, voir les [modes de compilation](#builds-isolés-prod--dev--debug).
+
 ### Thèmes et contrôles de développement
 
-Dans **Préférences → Apparence UI → Thème**, Vedr propose sa palette historique et six familles claires et sombres. Le changement est immédiat et enregistré dans les préférences de l’environnement actif. Une préférence absente ou inconnue sélectionne Vedr.
+Dans **Préférences → Apparence UI → Thème**, Vedr propose 13 thèmes. La palette Vedr est sélectionnée par défaut. Neutre, Chat, Bosquet, Océan, Braise et Iris existent en versions claire et sombre. Le changement est immédiat et enregistré dans les préférences de l’environnement actif. Une préférence absente ou inconnue sélectionne Vedr.
 
 Les modules JavaScript restent chargés directement par WKWebView. npm sert aux contrôles de développement. Les versions sont fixées dans [rust-toolchain.toml](rust-toolchain.toml), [.node-version](.node-version) et [package.json](package.json).
 
@@ -152,6 +169,8 @@ Le paquet interdit `unsafe_code` par défaut. Les exceptions locales couvrent le
 - **Test** (`VEDR_ENV=test`, `VEDR_CONFIG_DIR`, `VEDR_TEST_KEYCHAIN_DIR`) isole entièrement la configuration et le trousseau dans un dossier temporaire éphémère.
 
 ### Suites de tests
+
+Le [premier passage sur GitHub Actions](https://github.com/Shengael/vedr/actions/runs/50649933028) a validé 73 tests Rust, 19 tests JavaScript, 10 scénarios Chrome et les parcours natifs WKWebView. Pour le résultat actuel, consulter le [workflow de la branche principale](https://github.com/Shengael/vedr/actions/workflows/quality.yml?query=branch%3Amain).
 
 ```sh
 ./scripts/test.sh

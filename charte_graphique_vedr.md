@@ -6,7 +6,7 @@
 
 ## 1. Direction Artistique & Positionnement
 
-Vedr adopte une interface sombre, dense et sobre conçue en mode **Operate**. Le graphe occupe le centre de l’écran, encadré par le panneau des références à gauche et l’inspecteur de commit / fichiers à droite. Un clic sur un fichier ouvre le diff en grand format au centre tout en repliant la barre gauche en rail d’icônes. La barre supérieure d’onglets s’intègre à la barre de titre macOS (`Overlay`) et donne accès au Launchpad, au sélecteur de profil, aux notifications et aux Préférences.
+Vedr adopte une interface dense et sobre, sombre par défaut, conçue en mode **Operate**. Le graphe occupe le centre de l’écran, encadré par le panneau des références à gauche et l’inspecteur de commit / fichiers à droite. Un clic sur un fichier ouvre le diff en grand format au centre tout en repliant la barre gauche en rail d’icônes. La barre supérieure d’onglets s’intègre à la barre de titre macOS (`Overlay`) et donne accès au Launchpad, au sélecteur de profil, aux notifications et aux Préférences.
 
 Le périmètre produit figure dans [PRODUCT.md](PRODUCT.md), le suivi d’architecture dans [ROADMAP.md](ROADMAP.md) et les spécifications techniques de composants dans [DESIGN.md](DESIGN.md). Les déclinaisons de marque ci-dessous définissent l’identité visuelle et les schémas illustrent les trois états clés du parcours d’enquête.
 
@@ -34,6 +34,8 @@ Le bundle macOS utilise l’[icône ICNS du projet](src-tauri/icons/icon.icns). 
 ---
 
 ## 3. Palette de Couleurs
+
+Les couleurs ci-dessous décrivent le thème Vedr. Pour les variantes claires et sombres, se référer aux [palettes CSS](prototype/themes.css). Les boutons, champs et dialogues suivent les [conventions des composants](DESIGN.md#components). Les couleurs ANSI du terminal restent indépendantes du thème.
 
 Une palette conçue en **Dark Mode par défaut**, avec des couleurs sémantiques calibrées pour les graphes de commits et les *diffs*.
 
@@ -162,11 +164,7 @@ LOCAL          │ Historique               Comparer A/B   │ A ec94192 → B a
 ## 7. Validation
 
 - **Scénario de référence.** Partir d’un tag sain, le comparer à un commit en régression, ouvrir un fichier en diff Split plein écran, remonter par *History* ou *Blame* vers le commit coupable, puis revenir à la comparaison initiale.
-- **Couverture automatisée.**
-  - **70 tests Rust** (`--no-default-features` : tests unitaires de `lib.rs`, `oauth.rs`, `settings.rs` + intégration [repository.rs](src-tauri/tests/repository.rs), [jalon1_workspace.rs](src-tauri/tests/jalon1_workspace.rs) à [jalon5_launchpad_advanced.rs](src-tauri/tests/jalon5_launchpad_advanced.rs) et [oauth_browser_flow.rs](src-tauri/tests/oauth_browser_flow.rs)).
-  - **14 tests unitaires JS** ([graph.test.mjs](tests/graph.test.mjs), [diff-viewer.test.mjs](tests/diff-viewer.test.mjs), [terminal.test.mjs](tests/terminal.test.mjs)).
-  - **10 suites E2E Chrome** sur la session Rust réelle ([ui.test.mjs](tests/ui.test.mjs), [jalon1-ui.test.mjs](tests/jalon1-ui.test.mjs) à [jalon5-ui.test.mjs](tests/jalon5-ui.test.mjs), [ux-fixes-ui.test.mjs](tests/ux-fixes-ui.test.mjs)).
-  - **Scénarios natifs macOS WKWebView + IPC Tauri** ([test-native-macos.sh](scripts/test-native-macos.sh)) en environnement `VEDR_ENV=test` isolé.
+- **Couverture automatisée.** Les [tests des thèmes](tests/themes.test.mjs) vérifient la correspondance entre le registre et les palettes. Les [tests des préférences](tests/preferences.test.mjs) couvrent les changements rapides et les erreurs de sauvegarde. Voir les [suites de validation](README.md#suites-de-tests).
 - **Contrôles visuels et d’accessibilité.** Vérifier la fenêtre au minimum (`740 × 530`), les contrastes des surfaces rendues (y compris en niveaux de gris), la navigation clavier et la restitution VoiceOver dans WKWebView.
 
 ---

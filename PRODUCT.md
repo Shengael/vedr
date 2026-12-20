@@ -16,13 +16,15 @@ Vedr est un client Git de bureau pour macOS, centré sur la lisibilité de l’h
 
 ## Operating Context
 
-Le bundle local cible Apple Silicon et se décline en trois modes isolés (`prod` → `dist/Vedr.app` / `app.vedr.client`, `dev` → `dist/Vedr Dev.app` / `app.vedr.client.dev`, `debug` → `dist/Vedr Debug.app` / `app.vedr.client.dev`), avec signature ad hoc pour usage local. Les tests automatisés utilisent un environnement `test` éphémère (`VEDR_ENV=test`, `VEDR_CONFIG_DIR`, `VEDR_TEST_KEYCHAIN_DIR`) garantissant zéro pollution des données utilisateur et du Trousseau macOS. Vedr gère en parallèle des dépôts ordinaires, des worktrees liés et des dépôts nus dans des onglets persistants. [Configuration macOS](src-tauri/tauri.conf.json) · [Construction locale](scripts/build-macos.sh) · [Plan de route](ROADMAP.md)
+Le bundle local cible Apple Silicon et se décline en trois modes de compilation (`prod` → `dist/Vedr.app` / `app.vedr.client`, `dev` → `dist/Vedr Dev.app` / `app.vedr.client.dev`, `debug` → `dist/Vedr Debug.app` / `app.vedr.client.dev`), avec signature ad hoc pour usage local. Les modes dev et debug partagent les mêmes préférences et le même service de trousseau, séparés de la production. Les tests automatisés utilisent un environnement `test` éphémère (`VEDR_ENV=test`, `VEDR_CONFIG_DIR`, `VEDR_TEST_KEYCHAIN_DIR`) garantissant zéro pollution des données utilisateur et du Trousseau macOS. Vedr gère en parallèle des dépôts ordinaires, des worktrees liés et des dépôts nus dans des onglets persistants. [Configuration macOS](src-tauri/tauri.conf.json) · [Construction locale](scripts/build-macos.sh) · [Plan de route](ROADMAP.md)
 
 ## Stack
 
 Rust (édition 2024), Tauri 2 et WKWebView sur macOS. Le moteur appelle `/usr/bin/git` sans shell, `/usr/bin/curl` pour les API GitLab/GitHub (jetons passés par stdin, jamais dans `argv`), `/usr/bin/security -i` pour le Trousseau macOS et POSIX `libc::openpty` pour le terminal intégré — sans dépendance à `gh`/`glab` CLI et sans bundler frontend (HTML, CSS, modules ES JavaScript et polices locales servis directement sous CSP stricte).
 
 ## Capabilities and Constraints
+
+Dans **Préférences → Apparence UI → Thème**, les utilisateurs peuvent essayer 13 palettes, dont six paires clair/sombre. Le changement est immédiat et le choix est conservé pour les prochains lancements dans le même environnement. La géométrie du graphe reste stable pour permettre de suivre les mêmes commits pendant le changement.
 
 ### Livré (MVP + Jalons 1 à 5 + évolutions UX)
 

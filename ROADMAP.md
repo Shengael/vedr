@@ -5,7 +5,7 @@ Ce document retrace la conception, les choix techniques effectifs et l’état d
 - l’analyse des **8 écrans GitKraken** les plus utilisés au quotidien (environnement pro **GitLab.com / Affluences** ~86 dépôts + perso **GitHub.com / Shengael**) ;
 - l’audit de **[desktop/desktop](https://github.com/desktop/desktop)** (GitHub Desktop) et de **[ryolay/nebula](https://github.com/ryolay/nebula)**.
 
-> **Statut global : Jalons 1 à 5 livrés et vérifiés** (70 tests Rust, 14 tests JS, 10 suites E2E Chrome, tests natifs WKWebView), enrichis d’une passe d’évolutions UX (OAuth navigateur, écran Préférences complet, barre macOS `Overlay`, isolation `prod`/`dev`/`test`, whitelist de groupes + notifications in-app + ouverture navigateur dans Launchpad, squash direct multi-commits, renommage/suppression de branches et fiabilisation worktrees/terminal/responsive).
+> **Les cinq jalons sont livrés.** Le [guide de vérification](README.md#suites-de-tests) centralise les commandes, les résultats de référence et le suivi de la CI.
 
 ---
 
@@ -98,6 +98,12 @@ Afin de préserver un binaire léger, compilable hors ligne (`--locked`) et sans
 - **Fiabilité branches, worktrees, terminal & responsive** : renommage et suppression de branche dans l’UI (icône corbeille au survol + menu contextuel `#branch-context-menu` avec `-d`/`-D`), indentation hiérarchique par profondeur (`--depth`), suppression sûre du worktree actif avec fermeture d’onglet / retour au dépôt principal / prune / `--force`, sélecteur rapide filtrant uniquement les dépôts principaux avec purge automatique des chemins supprimés, rendu VT/ANSI enrichi (couleurs 16/256/TrueColor, curseur/effacement, suppression des modes privés et `ESC =`/`ESC >`, saisie par ligne, hors modes TUI plein écran) + streaming UTF-8 incrémental + redimensionnement PTY au `resize` de la fenêtre ([terminal.mjs](prototype/terminal.mjs), [terminal.rs](src-tauri/src/terminal.rs), [terminal.test.mjs](tests/terminal.test.mjs)), et layout responsive sans troncature de l’inspecteur droit ni de la barre d’actions.
 
 ---
+
+### Après les cinq jalons
+
+- **Apparence.** Les [thèmes et composants partagés](DESIGN.md#colors) sont en place. Le sélecteur applique le choix immédiatement et conserve la dernière préférence enregistrée.
+- **Typage.** TypeScript contrôle le JavaScript et les contrats IPC. Les [contrôles du front](package.json) appliquent le mode strict à tous les modules, démo comprise.
+- **Fiabilité.** Les gestionnaires partagent une [écriture JSON atomique](src-tauri/src/persistence.rs). Les exceptions Rust pour les appels natifs sont localisées et documentées. Le [workflow macOS](.github/workflows/quality.yml) vérifie chaque push et chaque pull request.
 
 ## 5. Pistes futures éventuelles (hors périmètre initial)
 

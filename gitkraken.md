@@ -4,6 +4,11 @@ J’utilise GitKraken au quotidien pour piloter mes dépôts professionnels sur 
 
 Les mentions **Couvert**, **Partiel** et **Absent** reflètent l’état réel livré dans Vedr (MVP + Jalons 1 à 5 + évolutions UX). Le [guide de Vedr](README.md) détaille les gestes et le [plan de route](ROADMAP.md) synthétise l’architecture réalisée.
 
+## Apparence et lisibilité
+
+- **Couvert** — Comparer les palettes dans [les préférences de Vedr](README.md#thèmes-et-contrôles-de-développement), passer du clair au sombre et retrouver le choix enregistré au lancement suivant.
+- **Partiel** — Le choix porte sur les thèmes fournis. Le sélecteur ne permet pas de composer ni d’importer une palette personnelle.
+
 ## Visualisation, diff et diagnostic de l’historique
 
 - **Couvert** — Lire les divergences et les fusions dans le graphe, avec les branches, les tags et les badges MR/PR (`!N` / `#N`). Rechercher un commit par sujet, auteur ou SHA au-delà de la page courante. Suivre l’historique d’un fichier (`--follow`) et utiliser le blame (1 500 premières lignes) depuis un commit ou une comparaison A/B, avec **Retour à la comparaison** restaurant le contexte et la position du graphe.
