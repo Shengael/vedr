@@ -34,7 +34,7 @@ const OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 
 type Result<T> = std::result::Result<T, String>;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Reference {
     pub name: String,

@@ -380,6 +380,7 @@ pub enum Request {
         number: u64,
         title: String,
     },
+    RefreshIfChanged,
 }
 
 impl Session {
@@ -550,6 +551,23 @@ impl Session {
             session: new_session,
             repo: info,
         })
+    }
+
+    pub fn refresh_if_changed(&self, session: u64) -> Result<Option<Opened>, String> {
+        let (previous, op_lock) = self.entry(session)?;
+        let repo = Repository::open(previous.root())?;
+        if repo.head == previous.head
+            && repo.branch == previous.branch
+            && repo.refs == previous.refs
+        {
+            return Ok(None);
+        }
+        let info = repo.info()?;
+        let new_session = self.replace_session(session, repo, Arc::clone(&op_lock))?;
+        Ok(Some(Opened {
+            session: new_session,
+            repo: info,
+        }))
     }
 
     fn open_branch_worktree(
@@ -1168,6 +1186,7 @@ impl Session {
                     serde_json::json!({ "opened": opened, "branch": name, "result": res }),
                 )
             }
+            Request::RefreshIfChanged => serde_json::to_value(self.refresh_if_changed(session)?),
         };
         value.map_err(|error| error.to_string())
     }

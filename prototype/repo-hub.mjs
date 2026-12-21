@@ -51,29 +51,64 @@ export function createRepoHub({
   }
 
   let pendingRefreshes = 0;
+  let refreshSeq = 0;
+
+  function renderLoading() {
+    if (!sectionsEl) return;
+    const welcomeEl = $("#welcome");
+    if (welcomeEl) welcomeEl.hidden = true;
+    const skeletonRows = Array.from({ length: 5 }, () =>
+      '<div class="hub-skeleton-row">' +
+      '<span class="hub-sk-bar is-name"></span>' +
+      '<span class="hub-sk-bar is-branch"></span>' +
+      '<span class="hub-sk-bar is-meta"></span>' +
+      "</div>"
+    ).join("");
+    sectionsEl.innerHTML =
+      '<div class="hub-loading" role="status" aria-live="polite">' +
+      '<div class="hub-loading-head">' +
+      '<span class="hub-loading-spinner" aria-hidden="true"></span>' +
+      "<span>Chargement des dépôts et workspaces…</span>" +
+      "</div>" +
+      '<div class="hub-skeleton-list" aria-hidden="true">' +
+      skeletonRows +
+      "</div>" +
+      "</div>";
+  }
+
   async function refresh(force = false) {
     if (!invoke) return;
+    const seq = ++refreshSeq;
     const openPaths = tabs.tabs.map((t) => t.path);
+    const coldStart = !snapshot && !force;
+    if (!snapshot) renderLoading();
     pendingRefreshes++;
     sectionsEl?.setAttribute("aria-busy", "true");
     try {
       const data = await workspaceCall("hubSnapshot", {
         openPaths,
         includeWip: wipToggle ? wipToggle.checked : true,
+        cachedOnly: coldStart,
       });
+      if (seq !== refreshSeq) return;
       snapshot = data;
       if (wipToggle) wipToggle.checked = data.state.showWipSummary;
-      if (force && data.summaries.length) {
+      render();
+      if ((coldStart || force) && data.summaries.length) {
         const refreshed = await workspaceCall("refreshIndicators", {
           paths: data.summaries.map((s) => s.path),
           includeWip: wipToggle ? wipToggle.checked : true,
-          force: true,
+          force,
         });
-        if (snapshot === data) data.summaries = refreshed;
+        if (seq !== refreshSeq || snapshot !== data) return;
+        data.summaries = refreshed;
+        render();
       }
-      render();
     } catch (error) {
-      onStatus("Impossible de charger Repository Management : " + String(error));
+      if (seq === refreshSeq) {
+        if (!snapshot) render();
+        onStatus("Impossible de charger Repository Management : " + String(error));
+      }
     } finally {
       if (--pendingRefreshes === 0) sectionsEl?.removeAttribute("aria-busy");
     }
@@ -86,6 +121,7 @@ export function createRepoHub({
     $("#repository-view")?.setAttribute("hidden", "");
     $("#launchpad-view")?.setAttribute("hidden", "");
     $("#settings-view")?.setAttribute("hidden", "");
+    if (!snapshot) renderLoading();
     void refresh(false);
     searchInput?.focus();
     window.dispatchEvent(new CustomEvent("vedr:view-changed", { detail: { view: "hub" } }));

@@ -394,6 +394,7 @@ fn workspace_ignores_worktrees_in_recents_and_prunes_deleted_paths() {
             WorkspaceRequest::HubSnapshot {
                 open_paths: vec![],
                 include_wip: Some(false),
+                cached_only: false,
             },
             &[],
         )
@@ -404,4 +405,85 @@ fn workspace_ignores_worktrees_in_recents_and_prunes_deleted_paths() {
     let summaries = snap["summaries"].as_array().unwrap();
     assert_eq!(summaries.len(), 1);
     assert_eq!(summaries[0]["path"].as_str(), main_repo.to_str());
+}
+
+#[test]
+fn refresh_if_changed_keeps_session_when_unchanged_and_rotates_after_external_commit() {
+    let temp = TempDir::new().unwrap();
+    let repo = temp.path().join("sync-repo");
+    init_repo(&repo, None);
+
+    let session = Session::default();
+    let opened = session.open(&repo).unwrap();
+    let original_head = opened.repo.head.clone();
+
+    // Unchanged repository keeps the existing session alive without rotating it.
+    let unchanged = session.refresh_if_changed(opened.session).unwrap();
+    assert!(unchanged.is_none());
+    assert!(
+        session
+            .request(
+                opened.session,
+                Request::Page {
+                    offset: 0,
+                    limit: 5,
+                },
+            )
+            .is_ok()
+    );
+
+    // An external commit updates HEAD -> refresh_if_changed returns the fresh snapshot and new session.
+    fs::write(repo.join("external.txt"), "committed outside vedr\n").unwrap();
+    git(&repo, &["add", "external.txt"]);
+    git(&repo, &["commit", "-m", "External commit"]);
+
+    let updated = session
+        .refresh_if_changed(opened.session)
+        .unwrap()
+        .expect("External commit should trigger refresh");
+    assert_ne!(updated.session, opened.session);
+    assert_ne!(updated.repo.head, original_head);
+    assert_eq!(
+        updated.repo.first_page.commits[0].subject,
+        "External commit"
+    );
+}
+
+#[test]
+fn hub_snapshot_cached_only_returns_fast_filesystem_metadata_without_spawning_git() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("ws-fast");
+    let repo = root.join("service-a");
+    init_repo(
+        &repo,
+        Some("git@gitlab.com:affluences/platform/service-a.git"),
+    );
+
+    let mgr = WorkspaceManager::new_ephemeral(4);
+    mgr.handle(
+        WorkspaceRequest::CreateWorkspace {
+            name: "Fast".into(),
+            root_path: Some(root.to_string_lossy().into_owned()),
+            repo_paths: vec![],
+            profile_id: None,
+        },
+        &[],
+    )
+    .unwrap();
+
+    let fast = mgr
+        .handle(
+            WorkspaceRequest::HubSnapshot {
+                open_paths: vec![],
+                include_wip: Some(true),
+                cached_only: true,
+            },
+            &[],
+        )
+        .unwrap();
+    let summaries = fast["summaries"].as_array().unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0]["name"].as_str(), Some("service-a"));
+    assert_eq!(summaries[0]["branch"].as_str(), Some("main"));
+    assert_eq!(summaries[0]["group"].as_str(), Some("affluences/platform"));
 }

@@ -177,6 +177,7 @@ export interface GitResults extends GitToolsResults {
   fastForwardBranch: BranchOutcome;
   undoOp: BranchOutcome;
   redoOp: BranchOutcome;
+  refreshIfChanged: Opened | null;
 }
 export type BranchAction = {[K in keyof GitResults]: GitResults[K] extends BranchOutcome ? K : never}[keyof GitResults];
 

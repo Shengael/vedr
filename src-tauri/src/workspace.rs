@@ -197,6 +197,8 @@ pub enum WorkspaceRequest {
         open_paths: Vec<String>,
         #[serde(default)]
         include_wip: Option<bool>,
+        #[serde(default)]
+        cached_only: bool,
     },
 }
 
@@ -296,7 +298,11 @@ pub struct IndicatorUpdater {
 
 impl Default for IndicatorUpdater {
     fn default() -> Self {
-        Self::new(4, 15)
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(4, 8);
+        Self::new(workers, 0)
     }
 }
 
@@ -330,6 +336,38 @@ impl IndicatorUpdater {
         if let Ok(mut cache) = self.cache.write() {
             cache.remove(path);
         }
+    }
+
+    pub fn cached_or_fast_batch(
+        &self,
+        paths: &[PathBuf],
+        favorites: &HashSet<String>,
+        open_paths: &HashSet<String>,
+        last_opened: &HashMap<String, u64>,
+    ) -> Vec<RepoSummary> {
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        let cache = self.cache.read().ok();
+        paths
+            .iter()
+            .map(|path| {
+                let key = path.to_string_lossy().into_owned();
+                let is_fav = favorites.contains(&key);
+                let is_open = open_paths.contains(&key);
+                let opened_ts = last_opened.get(&key).copied();
+                if let Some(guard) = cache.as_ref()
+                    && let Some((_, _, summary)) = guard.get(path)
+                {
+                    let mut entry = summary.clone();
+                    entry.favorite = is_fav;
+                    entry.open = is_open;
+                    entry.last_opened = opened_ts;
+                    return entry;
+                }
+                fast_summary(path, is_fav, is_open, opened_ts)
+            })
+            .collect()
     }
 
     pub fn refresh_batch(
@@ -770,6 +808,7 @@ impl WorkspaceManager {
             WorkspaceRequest::HubSnapshot {
                 open_paths,
                 include_wip,
+                cached_only,
             } => {
                 self.prune_missing_paths();
                 let state = self.state();
@@ -824,14 +863,23 @@ impl WorkspaceManager {
                     }
                     workspace_repos.insert(ws.id.clone(), repos);
                 }
-                let summaries = self.updater.refresh_batch(
-                    &all_paths,
-                    wip,
-                    false,
-                    &favorites,
-                    &open_set,
-                    &state.last_opened,
-                );
+                let summaries = if cached_only {
+                    self.updater.cached_or_fast_batch(
+                        &all_paths,
+                        &favorites,
+                        &open_set,
+                        &state.last_opened,
+                    )
+                } else {
+                    self.updater.refresh_batch(
+                        &all_paths,
+                        wip,
+                        false,
+                        &favorites,
+                        &open_set,
+                        &state.last_opened,
+                    )
+                };
                 serde_json::to_value(HubSnapshot {
                     state,
                     workspace_repos,
@@ -917,10 +965,64 @@ pub fn is_git_repo_dir(dir: &Path) -> bool {
     dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir()
 }
 
+fn resolve_git_dirs(root: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dot_git = root.join(".git");
+    if dot_git.is_dir() {
+        return Some((dot_git.clone(), dot_git));
+    }
+    if dot_git.is_file() {
+        let raw = fs::read_to_string(&dot_git).ok()?;
+        let rel = raw
+            .lines()
+            .find_map(|line| line.strip_prefix("gitdir:"))
+            .map(str::trim)?;
+        if rel.is_empty() {
+            return None;
+        }
+        let git_dir = {
+            let candidate = PathBuf::from(rel);
+            if candidate.is_absolute() {
+                candidate
+            } else {
+                root.join(candidate)
+            }
+        };
+        let common_dir = fs::read_to_string(git_dir.join("commondir"))
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .map(|rel_common| {
+                let candidate = PathBuf::from(rel_common);
+                let joined = if candidate.is_absolute() {
+                    candidate
+                } else {
+                    git_dir.join(candidate)
+                };
+                joined.canonicalize().unwrap_or(joined)
+            })
+            .unwrap_or_else(|| git_dir.clone());
+        return Some((git_dir, common_dir));
+    }
+    if root.join("HEAD").is_file() && root.join("objects").is_dir() {
+        return Some((root.to_path_buf(), root.to_path_buf()));
+    }
+    None
+}
+
 pub fn detect_worktree_info(root: &Path) -> (bool, Option<String>) {
     let dot_git = root.join(".git");
     if !dot_git.is_file() {
         return (false, None);
+    }
+    if let Some((_, common)) = resolve_git_dirs(root) {
+        let main = if common.file_name().and_then(|n| n.to_str()) == Some(".git") {
+            common.parent().map(|p| p.to_string_lossy().into_owned())
+        } else {
+            Some(common.to_string_lossy().into_owned())
+        };
+        if main.is_some() {
+            return (true, main);
+        }
     }
     let output = Command::new("/usr/bin/git")
         .current_dir(root)
@@ -941,6 +1043,90 @@ pub fn detect_worktree_info(root: &Path) -> (bool, Option<String>) {
             }
         });
     (true, main)
+}
+
+fn read_origin_url_from_config(common_dir: &Path) -> Option<String> {
+    let content = fs::read_to_string(common_dir.join("config")).ok()?;
+    let mut in_origin = false;
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            let inner = line[1..line.len() - 1].trim();
+            in_origin = inner.eq_ignore_ascii_case("remote \"origin\"")
+                || inner
+                    .strip_prefix("remote ")
+                    .or_else(|| inner.strip_prefix("REMOTE "))
+                    .is_some_and(|rest| rest.trim() == "\"origin\"");
+            continue;
+        }
+        if in_origin
+            && let Some((key, val)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("url")
+        {
+            let cleaned = val.trim().trim_matches('"').trim();
+            if !cleaned.is_empty() {
+                return Some(cleaned.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn read_head_from_git_dir(git_dir: &Path) -> (Option<String>, Option<String>) {
+    let Ok(raw) = fs::read_to_string(git_dir.join("HEAD")) else {
+        return (None, None);
+    };
+    let head = raw.trim();
+    if let Some(branch) = head.strip_prefix("ref: refs/heads/") {
+        return (Some(branch.to_owned()), None);
+    }
+    if head.starts_with("ref: ") {
+        return (None, None);
+    }
+    if head.len() >= 8 && head.chars().all(|c| c.is_ascii_hexdigit()) {
+        return (None, Some(head[..8].to_owned()));
+    }
+    (None, None)
+}
+
+fn fast_summary(path: &Path, favorite: bool, open: bool, last_opened: Option<u64>) -> RepoSummary {
+    let mut summary = placeholder_summary(path, favorite, open, last_opened);
+    if !path.is_dir() {
+        summary.error = Some("Dossier introuvable".into());
+        return summary;
+    }
+    let dot_git = path.join(".git");
+    summary.is_bare =
+        !dot_git.exists() && path.join("HEAD").is_file() && path.join("objects").is_dir();
+    if let Some((git_dir, common_dir)) = resolve_git_dirs(path) {
+        let (branch, head_short) = read_head_from_git_dir(&git_dir);
+        summary.branch = branch;
+        summary.head_short = head_short;
+        if let Some(url) = read_origin_url_from_config(&common_dir) {
+            if let Some(group) = extract_remote_group(&url) {
+                summary.group = group;
+            }
+            summary.remote_url = Some(url);
+        }
+    }
+    summary
+}
+
+fn parse_track_counts(track: &str) -> (usize, usize) {
+    let mut ahead = 0;
+    let mut behind = 0;
+    for part in track.split(',') {
+        let trimmed = part.trim();
+        if let Some(rest) = trimmed.strip_prefix("ahead ") {
+            ahead = rest.trim().parse().unwrap_or(0);
+        } else if let Some(rest) = trimmed.strip_prefix("behind ") {
+            behind = rest.trim().parse().unwrap_or(0);
+        }
+    }
+    (ahead, behind)
 }
 
 fn placeholder_summary(
@@ -1024,78 +1210,108 @@ pub fn inspect_repo_summary(
     open: bool,
     last_opened: Option<u64>,
 ) -> RepoSummary {
-    let mut summary = placeholder_summary(path, favorite, open, last_opened);
-    if !path.is_dir() {
-        summary.error = Some("Dossier introuvable".into());
+    let mut summary = fast_summary(path, favorite, open, last_opened);
+    if summary.error.is_some() {
         return summary;
-    }
-    let is_bare = git_quick(path, &["rev-parse", "--is-bare-repository"])
-        .map(|v| v == "true")
-        .unwrap_or(false);
-    summary.is_bare = is_bare;
-
-    let branch = git_quick(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    let head_short = git_quick(
-        path,
-        &["rev-parse", "--short=8", "--verify", "HEAD^{commit}"],
-    );
-    summary.branch = branch.clone();
-    summary.head_short = head_short;
-
-    if let Some(url) = git_quick(path, &["remote", "get-url", "origin"]) {
-        if let Some(group) = extract_remote_group(&url) {
-            summary.group = group;
-        }
-        summary.remote_url = Some(url);
-    }
-
-    if let Some(active) = branch.as_deref()
-        && let Some(counts) = git_quick(
-            path,
-            &[
-                "rev-list",
-                "--left-right",
-                "--count",
-                &format!("{active}...@{{upstream}}"),
-            ],
-        )
-    {
-        let mut parts = counts.split_whitespace();
-        summary.ahead = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-        summary.behind = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     }
 
     if include_wip
-        && !is_bare
+        && !summary.is_bare
         && let Ok(output) = Command::new("/usr/bin/git")
             .current_dir(path)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
-            .args(["status", "--porcelain=v1", "-z", "--untracked-files=normal"])
+            .args([
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=normal",
+            ])
             .output()
         && output.status.success()
     {
         let mut entries = output.stdout.split(|b| *b == 0);
         while let Some(entry) = entries.next() {
-            if entry.len() < 3 {
+            if entry.is_empty() {
                 continue;
             }
-            let x = entry[0];
-            let y = entry[1];
-            if x == b'?' && y == b'?' {
+            if let Some(header) = entry.strip_prefix(b"# ") {
+                let text = String::from_utf8_lossy(header);
+                if let Some(oid) = text.strip_prefix("branch.oid ") {
+                    let oid = oid.trim();
+                    summary.head_short = if oid == "(initial)" || oid.is_empty() {
+                        None
+                    } else {
+                        Some(oid.chars().take(8).collect())
+                    };
+                } else if let Some(head) = text.strip_prefix("branch.head ") {
+                    let head = head.trim();
+                    summary.branch = if head == "(detached)" || head.is_empty() {
+                        None
+                    } else {
+                        Some(head.to_owned())
+                    };
+                } else if let Some(ab) = text.strip_prefix("branch.ab ") {
+                    let mut parts = ab.split_whitespace();
+                    if let Some(a) = parts.next().and_then(|s| s.strip_prefix('+')) {
+                        summary.ahead = a.parse().unwrap_or(0);
+                    }
+                    if let Some(b) = parts.next().and_then(|s| s.strip_prefix('-')) {
+                        summary.behind = b.parse().unwrap_or(0);
+                    }
+                }
+                continue;
+            }
+            if entry.starts_with(b"? ") {
                 summary.wip_untracked += 1;
-            } else {
-                if x != b' ' && x != b'?' {
+            } else if (entry.starts_with(b"1 ")
+                || entry.starts_with(b"2 ")
+                || entry.starts_with(b"u "))
+                && entry.len() >= 4
+            {
+                let x = entry[2];
+                let y = entry[3];
+                if x != b'.' {
                     summary.wip_staged += 1;
                 }
-                if y != b' ' && y != b'?' {
+                if y != b'.' {
                     summary.wip_unstaged += 1;
                 }
-                if matches!(x, b'R' | b'C') {
+                if entry.starts_with(b"2 ") {
                     let _ = entries.next();
                 }
             }
         }
+        return summary;
+    }
+
+    if let Some(active) = summary.branch.clone() {
+        let ref_name = format!("refs/heads/{active}");
+        if let Some(raw) = git_quick(
+            path,
+            &[
+                "for-each-ref",
+                "--format=%(objectname:short=8)%00%(upstream:track,nobracket)",
+                &ref_name,
+            ],
+        ) && !raw.is_empty()
+        {
+            let mut parts = raw.split('\0');
+            if let Some(oid) = parts.next().filter(|s| !s.is_empty()) {
+                summary.head_short = Some(oid.to_owned());
+            }
+            if let Some(track) = parts.next().filter(|s| !s.is_empty()) {
+                let (ahead, behind) = parse_track_counts(track);
+                summary.ahead = ahead;
+                summary.behind = behind;
+            }
+        }
+    } else if summary.head_short.is_none() {
+        summary.head_short = git_quick(
+            path,
+            &["rev-parse", "--short=8", "--verify", "HEAD^{commit}"],
+        );
     }
 
     summary

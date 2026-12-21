@@ -39,7 +39,7 @@ npm run check:frontend
 # Rust formatting, Rust tests and Node unit tests
 ./scripts/test.sh
 
-# Full suite including all 10 Chrome E2E suites (real Rust session via ui_bridge)
+# Full suite including all 11 Chrome E2E suites (real Rust session via ui_bridge)
 ./scripts/test.sh --ui
 
 # Native macOS WKWebView + Tauri IPC smoke tests (isolated VEDR_ENV=test)

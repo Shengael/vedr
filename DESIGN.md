@@ -61,7 +61,7 @@ Inter porte les messages de commit, les libellés d’interface (`13 px`, graiss
 
 La fenêtre macOS démarre centrée à `1280 × 820` (minimum `740 × 530`, redimensionnable et maximisable) avec une barre de titre macOS intégrée (`titleBarStyle: "Overlay"`, `hiddenTitle: true`). [Configuration fenêtre](src-tauri/tauri.conf.json) · [Permissions fenêtre](src-tauri/capabilities/default.json)
 
-L’enveloppe verticale comprend quatre bandes (`38 px` sur macOS natif avec réserve de `78 px` à gauche pour les boutons feu tricolore, `auto` avec `min-height: 52 px` pour `.app-bar`, `1fr`, `31 px`) :
+L’enveloppe verticale utilise quatre bandes en vue dépôt (`38 px` sur macOS natif avec réserve de `78 px` à gauche pour les boutons feu tricolore, `auto` avec `min-height: 52 px` pour `.app-bar`, `minmax(0, 1fr)`, `31 px`) et bascule automatiquement sur trois bandes (`38 px`, `minmax(0, 1fr)`, `31 px`) sur les vues sans `.app-bar` (`hub`, `launchpad`, `settings`) avec `overflow: hidden` sur `.workspace`, afin que `.status-bar` reste fixe au bas de la fenêtre sans jamais chevaucher une liste défilante :
 
 1. **Barre d’onglets intégrée (`#tab-bar`, `data-tauri-drag-region="deep"`).** Onglet épinglé *Launchpad* (avec compteur *Prêtes à merger*), onglets de dépôts et worktrees réordonnables (`role="tab"`, flèches `←`/`→`, pastille WIP), bouton `+` vers *Repository Management*, zone de glissement / double-clic zoom natif, badge `DEV` (hors prod), cloche de notifications MR/PR, bouton Préférences (`⌘,`), aide Raccourcis clavier (`⌘/`) et sélecteur de profil (`Affluences` / `Shengael`).
 2. **Barre d’actions du dépôt (`.app-bar`).** Affichée uniquement lorsque `body[data-active-view="repo"]` est actif (masquée sur Hub, Launchpad et Préférences pour éviter toute fuite de contexte) : logotype `vedr`, sélecteur rapide de dépôt filtrable, indicateur de branche/worktree, recherche (`⌘F`) et actions rapides (`Undo`, `Redo`, `Branch`, `Fetch`, `Pull`, `Push`, `Terminal`, `Journal`, icône Cloner, `Actualiser`). Sous `1340 px`, les espacements des boutons se resserrent ; sous `1200 px`, `#repository-actions` passe sur une seconde ligne pleine largeur en `flex-wrap: wrap` afin que toutes les actions restent accessibles jusqu’à la largeur minimale (`740 px`).
@@ -83,7 +83,7 @@ Les boutons standards et champs utilisent un rayon de `5 px`, les badges du grap
 
 ## Components
 
-- **Mouvement et attente.** Le tracé du V accompagne la restauration des onglets sans durée minimale. Les transitions des commandes, menus et vues durent de 110 à 170 ms. Le graphe conserve ses lignes fixes au défilement. Les indicateurs suivent les opérations en cours et restent statiques quand macOS réduit les animations.
+- **Mouvement et attente.** Le tracé du V accompagne la restauration des onglets sans durée minimale. *Repository Management* affiche un loader avec spinner et lignes squelettes avant le premier chargement progressif. Les transitions des commandes, menus et vues durent de 110 à 170 ms. Le graphe conserve ses lignes fixes au défilement. Les indicateurs suivent les opérations en cours et restent statiques quand macOS réduit les animations.
 
 Pour une action avec libellé, utiliser `.button`. Ajouter `.button-primary` pour l’action principale ou `.danger` pour une action destructive. Un bouton réduit à une icône utilise `.icon-button` avec un nom accessible. Les champs et dialogues s’appuient sur `.ui-field` et `.vedr-dialog`.
 

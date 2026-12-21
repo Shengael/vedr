@@ -322,7 +322,8 @@ const network = createNetworkDialog({
 const tabs = createTabManager({
   $, esc, icon, invoke,
   onSelectTab: (tab) => {
-    void loadRepository({ session: tab.session, repo: tab.repo }, { keepRewrite: true, fromTab: true });
+    void loadRepository({ session: tab.session, repo: tab.repo }, { keepRewrite: true, fromTab: true })
+      .then(() => syncActiveRepository());
   },
   onCloseTab: async (_removed, next) => {
     if (next) {
@@ -466,9 +467,7 @@ const settingsCtrl = createSettingsController({
       if (next.autoFetchIntervalMinutes > 0 && invoke) {
         const ms = Math.max(1, next.autoFetchIntervalMinutes) * 60_000;
         autoFetchTimer = setInterval(() => {
-          if (state.session && !repositoryBusy() && !document.hidden) {
-            void invoke("fetch_repository", { session: state.session }).catch(() => {});
-          }
+          void autoFetchActiveRepository();
         }, ms);
       }
     }
@@ -658,6 +657,7 @@ async function openRepositoryPath(path) {
   if (existing) {
     tabs.addOrFocus({ session: existing.session, repo: existing.repo });
     await loadRepository({ session: existing.session, repo: existing.repo }, { keepRewrite: true, fromTab: true });
+    void syncActiveRepository();
     return;
   }
   if (repositoryBusy() || rewriteDialog.open) return;
@@ -683,7 +683,21 @@ async function openRepository(action = "choose_repository") {
   state.opening = true;
   updateRepositoryControls();
   try {
-    const opened = await openPathInvoke(action, action === "refresh_repository" ? { session: state.session } : {});
+    let opened;
+    if (action === "refresh_repository") {
+      const currentPath = state.repo?.path;
+      try {
+        opened = await openPathInvoke("refresh_repository", { session: state.session });
+      } catch (refreshError) {
+        if (currentPath && /n[’']est plus ouvert/i.test(formatMessage(refreshError))) {
+          opened = await openPathInvoke("open_repository_path", { path: currentPath });
+        } else {
+          throw refreshError;
+        }
+      }
+    } else {
+      opened = await openPathInvoke(action, {});
+    }
     if (opened) {
       void loadRepository(opened);
     } else if (action === "startup_repository") {
@@ -812,6 +826,27 @@ function loadRepository({ session, repo }, { keepRewrite = true, fromTab = false
 }
 
 /**
+ * @param {Repo} prev
+ * @param {Repo} next
+ */
+function repoSnapshotEqual(prev, next) {
+  if (prev.head !== next.head || prev.branch !== next.branch || prev.refs.length !== next.refs.length) {
+    return false;
+  }
+  for (let i = 0; i < prev.refs.length; i++) {
+    const a = prev.refs[i];
+    const b = next.refs[i];
+    if (a.name !== b.name || a.target !== b.target || a.kind !== b.kind ||
+        a.tracking?.upstream !== b.tracking?.upstream ||
+        a.tracking?.ahead !== b.tracking?.ahead ||
+        a.tracking?.behind !== b.tracking?.behind) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * @param {Opened} opened
  */
 async function applyFetchSnapshot(opened) {
@@ -835,8 +870,10 @@ async function applyFetchSnapshot(opened) {
       await inspectStash(stash, true);
     }
   } else if (inspector && inspectingWip) {
-    state.fileKey = fileKey;
-    await inspect(range?.length === 2 ? range[0] : null, range?.length === 2 ? range[1] : WIP, null, true);
+    if (range?.length === 2 || state.hasWip) {
+      state.fileKey = fileKey;
+      await inspect(range?.length === 2 ? range[0] : null, range?.length === 2 ? range[1] : WIP, null, true);
+    }
   } else if (inspector && comparison) {
     Object.assign(state, { comparison, commit, fileKey, tab, detail, inspector, inspectingWip: false });
     if (restore) {
@@ -853,16 +890,110 @@ async function applyFetchSnapshot(opened) {
   if (selected) scrollToCommit(selected);
 }
 
+/**
+ * @param {number} targetSession
+ * @param {string} targetPath
+ * @param {Opened} opened
+ */
+function reconcileBackgroundSession(targetSession, targetPath, opened) {
+  const existingTab = tabs.findByPath(targetPath);
+  if (existingTab) {
+    tabs.updateSession(targetSession, opened);
+  } else if (invoke) {
+    invoke("close_repository", { session: opened.session }).catch(() => {});
+  }
+}
+
+async function autoFetchActiveRepository() {
+  if (!invoke || !state.session || !state.repo || repositoryBusy() || document.hidden ||
+      restoreDialog.open || checkoutDialog.open || rewriteDialog.open || branchOpsDialog.open) return;
+  const targetSession = state.session;
+  const targetRepo = state.repo;
+  const targetPath = targetRepo.path;
+  state.fetching = true;
+  updateRepositoryControls();
+  try {
+    const { opened } = /** @type {{opened: Opened, updated: number, warnings: string[]}} */ (
+      await invoke("fetch_repository", { session: targetSession })
+    );
+    if (state.session === targetSession) {
+      if (repoSnapshotEqual(targetRepo, opened.repo)) {
+        state.session = opened.session;
+        state.repo = opened.repo;
+        tabs.updateSession(targetSession, opened);
+      } else {
+        await applyFetchSnapshot(opened);
+      }
+    } else {
+      reconcileBackgroundSession(targetSession, targetPath, opened);
+    }
+  } catch {
+    // Silent background auto-fetch failure (offline, auth, etc.); do not disturb user.
+  } finally {
+    state.fetching = false;
+    updateRepositoryControls();
+  }
+}
+
+let syncingRepository = false;
+
+async function syncActiveRepository() {
+  if (syncingRepository || !invoke || !state.session || !state.repo || repositoryBusy() ||
+      restoreDialog.open || checkoutDialog.open || rewriteDialog.open || branchOpsDialog.open) return;
+  const targetSession = state.session;
+  const targetPath = state.repo.path;
+  syncingRepository = true;
+  try {
+    const opened = await git("refreshIfChanged");
+    if (opened) {
+      if (state.session === targetSession) {
+        await applyFetchSnapshot(opened);
+      } else {
+        reconcileBackgroundSession(targetSession, targetPath, opened);
+      }
+      return;
+    }
+    if (state.session === targetSession) {
+      await Promise.all([
+        refreshWip(),
+        refreshStashes(),
+        !repositoryBusy() ? rewrite.refreshStatus() : Promise.resolve(),
+      ]);
+    }
+  } catch (error) {
+    if (state.session === targetSession && /n[’']est plus ouvert/i.test(formatMessage(error))) {
+      try {
+        const reopened = await openPathInvoke("open_repository_path", { path: targetPath });
+        if (reopened && state.session === targetSession) {
+          await applyFetchSnapshot(reopened);
+        } else if (reopened) {
+          reconcileBackgroundSession(targetSession, targetPath, reopened);
+        }
+      } catch {
+        // Ignore silent recovery error; manual refresh will report it.
+      }
+    }
+  } finally {
+    syncingRepository = false;
+  }
+}
+
 async function fetchRepository() {
-  if (!invoke || !state.repo || repositoryBusy()) return;
+  if (!invoke || !state.repo || !state.session || repositoryBusy()) return;
+  const targetSession = state.session;
+  const targetPath = state.repo.path;
   state.fetching = true;
   updateRepositoryControls();
   notice.hidden = true;
   try {
-    const { opened, updated, warnings } = /** @type {{opened: Opened, updated: number, warnings: string[]}} */ (await invoke("fetch_repository", { session: state.session }));
-    await applyFetchSnapshot(opened);
-    const summary = String(updated) + (updated === 1 ? " remote actualisé." : " remotes actualisés.");
-    showMessage(warnings.length ? summary + "\n" + warnings.join("\n\n") : "Fetch terminé. " + summary);
+    const { opened, updated, warnings } = /** @type {{opened: Opened, updated: number, warnings: string[]}} */ (await invoke("fetch_repository", { session: targetSession }));
+    if (state.session === targetSession) {
+      await applyFetchSnapshot(opened);
+      const summary = String(updated) + (updated === 1 ? " remote actualisé." : " remotes actualisés.");
+      showMessage(warnings.length ? summary + "\n" + warnings.join("\n\n") : "Fetch terminé. " + summary);
+    } else {
+      reconcileBackgroundSession(targetSession, targetPath, opened);
+    }
   } catch (error) {
     showMessage("Fetch indisponible.\n" + String(error));
   } finally {
@@ -2516,12 +2647,15 @@ function renderInspector() {
   const fileHint = !state.centralDiffOpen && files.length
     ? '<p class="file-pane-hint">Cliquez sur un fichier pour ouvrir le diff en grand.</p>'
     : "";
+  const inspectorError = !comparison && state.detail && typeof state.detail === "object" && "error" in state.detail
+    ? '<p class="inspect-note" role="alert">' + esc(state.detail.error) + '</p>'
+    : "";
   inspector.classList.toggle("is-central-open", state.centralDiffOpen);
   inspector.innerHTML = '<div id="resize-inspector" class="split-handle" role="separator" aria-orientation="vertical" aria-label="Largeur de l’inspecteur" tabindex="0"></div>' +
     '<header class="inspector-head"><div class="inspector-head-top">' + heading + '<span class="file-summary">' + (comparison ? String(files.length) + " fichier" + (files.length === 1 ? "" : "s") : "") +
     '</span><button class="icon-button" data-action="close" aria-label="Fermer l’inspecteur"' + (state.worktreeOperation ? " disabled" : "") + '>' +
     icon("close") + '</button></div><div class="inspector-actions">' + parent + buttons + expandDiffBtn + commitOpsBtns + commitAction + stashAction + dropStash + discard + '</div></header>' + commitMetaHtml +
-    '<div class="inspect-body"><aside class="file-pane" aria-label="Fichiers modifiés">' + fileGroups(files, directWip) + fileHint +
+    '<div class="inspect-body"><aside class="file-pane" aria-label="Fichiers modifiés">' + (inspectorError || fileGroups(files, directWip) + fileHint) +
     '</aside></div>';
   const pane = inspector.querySelector(".file-pane");
   if (pane) pane.scrollTop = fileScroll;
@@ -3217,9 +3351,13 @@ document.addEventListener("keydown", (event) => {
   }
 });
 window.addEventListener("focus", () => {
-  refreshWip().catch(showMessage);
-  refreshStashes().catch(showMessage);
-  if (!repositoryBusy()) rewrite.refreshStatus().catch(showMessage);
+  if (!state.repo) return;
+  if (!repositoryBusy() && !restoreDialog.open && !checkoutDialog.open && !rewriteDialog.open && !branchOpsDialog.open) {
+    void syncActiveRepository();
+  } else {
+    refreshWip().catch(showMessage);
+    refreshStashes().catch(showMessage);
+  }
 });
 window.addEventListener("resize", () => {
   if (!state.repo) return;

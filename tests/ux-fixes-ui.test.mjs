@@ -487,3 +487,104 @@ test("Bug fixes: branch indentation, branch delete, active worktree removal, swi
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test("Regression: external commit syncs open tab on focus/refresh and Hub footer never overlaps overflowing list", { timeout: 90000 }, async () => {
+  const temp = await mkdtemp("/private/tmp/vedr-bugs-1-2-");
+  const wsRoot = path.join(temp, "ws-many");
+  const mainRepo = path.join(wsRoot, "service-00");
+  await mkdir(mainRepo, { recursive: true });
+  initRepo(mainRepo, "index.js");
+
+  // Create 28 lightweight repos in the workspace so Repository Management overflows the viewport.
+  for (let i = 1; i <= 28; i++) {
+    const dir = path.join(wsRoot, `service-${String(i).padStart(2, "0")}`);
+    await mkdir(path.join(dir, ".git", "refs", "heads"), { recursive: true });
+    await mkdir(path.join(dir, ".git", "objects"), { recursive: true });
+    await writeFile(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    await writeFile(
+      path.join(dir, ".git", "config"),
+      '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = git@gitlab.com:acme/services/service.git\n',
+    );
+  }
+
+  // Dirty the main repo so WIP appears initially.
+  await writeFile(path.join(mainRepo, "index.js"), "export const v = 2;\n");
+
+  let browser;
+  try {
+    browser = await launch(temp, mainRepo, {
+      VEDR_CONFIG_DIR: path.join(temp, "cfg"),
+      VEDR_TEST_KEYCHAIN_DIR: path.join(temp, "kc"),
+      VEDR_TEST_NO_OPEN: "1",
+    });
+
+    // 1. Bug 2: Hub with 29 repos must scroll inside <main.workspace> and keep <footer.status-bar> pinned without overlap.
+    await browser.wait("document.querySelector('#welcome-open:enabled') !== null", "Hub ready");
+    await browser.evaluate(`
+      document.querySelector('#hub-new-workspace').click();
+      document.querySelector('#ws-name').value = 'Many';
+      document.querySelector('#ws-root').value = ${JSON.stringify(wsRoot)};
+      document.querySelector('#workspace-dialog form').requestSubmit();
+    `);
+    await browser.wait("document.querySelectorAll('.hub-repo-row').length >= 29", "All 29 repos rendered in Hub");
+    await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 700, deviceScaleFactor: 1, mobile: false });
+    await delay(100);
+    const hubGeometry = await browser.evaluate(`(() => {
+      const main = document.querySelector('main.workspace').getBoundingClientRect();
+      const hub = document.querySelector('#repo-hub');
+      const hubRect = hub.getBoundingClientRect();
+      const footer = document.querySelector('footer.status-bar').getBoundingClientRect();
+      hub.scrollTop = hub.scrollHeight;
+      const visibleRows = [...document.querySelectorAll('details[open] .hub-repo-row')];
+      const lastRow = visibleRows.at(-1).getBoundingClientRect();
+      return {
+        innerHeight: window.innerHeight,
+        mainBottom: main.bottom,
+        hubBottom: hubRect.bottom,
+        hubScrollTop: hub.scrollTop,
+        hubScrollHeight: hub.scrollHeight,
+        hubClientHeight: hub.clientHeight,
+        hubScrollable: hub.scrollHeight > hub.clientHeight,
+        footerTop: footer.top,
+        footerBottom: footer.bottom,
+        footerHeight: footer.height,
+        visibleRowCount: visibleRows.length,
+        lastRowBottom: lastRow.bottom,
+      };
+    })()`);
+    assert.ok(hubGeometry.hubScrollable, `Hub should scroll internally when overflowing: ${JSON.stringify(hubGeometry)}`);
+    assert.ok(hubGeometry.footerHeight >= 29 && hubGeometry.footerHeight <= 33, `Footer height must stay ~31px: ${JSON.stringify(hubGeometry)}`);
+    assert.ok(Math.abs(hubGeometry.footerBottom - hubGeometry.innerHeight) <= 2, `Footer must sit at viewport bottom: ${JSON.stringify(hubGeometry)}`);
+    assert.ok(hubGeometry.footerTop >= hubGeometry.mainBottom - 1, `Footer must not overlap main workspace: ${JSON.stringify(hubGeometry)}`);
+    assert.ok(hubGeometry.lastRowBottom <= hubGeometry.footerTop + 1, `Last repo row must not overlap footer: ${JSON.stringify(hubGeometry)}`);
+
+    // 2. Bug 1: Open mainRepo (with WIP), then commit externally -> focus sync updates graph and clears WIP.
+    await browser.evaluate(`document.querySelector('[data-hub-open=${JSON.stringify(mainRepo)}]').click()`);
+    await browser.wait("document.querySelector('#repo-name').textContent === 'service-00'", "service-00 opened");
+    await browser.wait("document.querySelector('[data-commit=\"wip\"]') !== null", "WIP row visible before external commit");
+
+    // Open WIP inspector, then commit externally outside Vedr.
+    await browser.evaluate("document.querySelector('[data-commit=\"wip\"]').click()");
+    await browser.wait("!document.querySelector('#inspector').hidden", "WIP inspector opened");
+
+    git(mainRepo, "add", "index.js");
+    git(mainRepo, "commit", "-m", "External commit visible on focus");
+
+    await browser.evaluate("window.dispatchEvent(new Event('focus'))");
+    await browser.wait("document.querySelector('[data-commit=\"wip\"]') === null", "WIP row clears after external commit on focus");
+    await browser.wait("document.querySelector('#commit-list').textContent.includes('External commit visible on focus')", "New external commit appears in graph on focus");
+    await browser.wait("document.querySelector('#inspector').hidden", "Empty WIP inspector closes automatically");
+
+    // 3. Bug 1: Another external commit + manual Refresh button must also work cleanly.
+    await writeFile(path.join(mainRepo, "index.js"), "export const v = 3;\n");
+    git(mainRepo, "add", "index.js");
+    git(mainRepo, "commit", "-m", "Second external commit via refresh");
+    await browser.evaluate("document.querySelector('#refresh-repository').click()");
+    await browser.wait("document.querySelector('#commit-list').textContent.includes('Second external commit via refresh')", "Manual refresh loads new commit");
+
+    assert.equal(browser.events.length, 0, "Zero runtime exceptions");
+  } finally {
+    await browser?.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+});
