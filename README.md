@@ -107,7 +107,7 @@ Depuis **Opérations** au-dessus du graphe (sur une branche locale propre) :
 
 - **Tauri 2 et WKWebView sans bundler.** Le bundle embarque directement HTML, CSS, modules ES JavaScript et polices locales sous CSP stricte (`src-tauri/tauri.conf.json`).
 - **Rust et outils système sans shell.** `/usr/bin/git` en tableaux d’arguments, `/usr/bin/curl` (en-têtes sur stdin), `/usr/bin/security -i` (Trousseau macOS sur stdin), `/usr/bin/open` (URLs validées `http`/`https`) et `libc::openpty` (terminal PTY).
-- **Chargement à la demande.** Pagination par 200 commits, rendu virtualisé des lignes, mise en cache bornée des indicateurs multi-dépôts et garde-fou à 8 Mio par fichier Git.
+- **Chargement à la demande.** Pagination par 200 commits en ordre chronologique topologique (`git log --date-order`, sans jamais afficher un parent avant ses enfants ni remonter d’anciens ancêtres devant des branches plus récentes), rendu virtualisé des lignes, mise en cache bornée des indicateurs multi-dépôts et garde-fou à 8 Mio par fichier Git.
 
 ### Points d’entrée du code
 

@@ -2794,3 +2794,146 @@ fn remote_options_accept_ssh_addresses_without_exposing_embedded_passwords() {
     assert!(unsafe_remote["pushUrl"].is_null());
     assert!(!options.to_string().contains("private-password"));
 }
+
+#[test]
+fn pages_commits_in_date_order_without_hoisting_old_ancestors_above_newer_branches() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let git_at = |args: &[&str], iso_date: &str| -> String {
+        let output = Command::new("/usr/bin/git")
+            .current_dir(root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_DATE", iso_date)
+            .env("GIT_COMMITTER_DATE", iso_date)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().into()
+    };
+
+    git(root, &["init", "-b", "main"]);
+    git(root, &["config", "user.name", "Camille Test"]);
+    git(root, &["config", "user.email", "camille@example.invalid"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+
+    fs::write(root.join("init.txt"), "root\n").unwrap();
+    git(root, &["add", "init.txt"]);
+    git_at(
+        &["commit", "-m", "initial commit"],
+        "2025-06-28T17:08:00+0200",
+    );
+    let initial = git(root, &["rev-parse", "HEAD"]);
+
+    git(root, &["checkout", "--orphan", "dev"]);
+    git(root, &["rm", "-rf", "."]);
+    fs::write(root.join("dev.txt"), "base\n").unwrap();
+    git(root, &["add", "dev.txt"]);
+    git_at(&["commit", "-m", "dev base"], "2025-10-20T10:00:00+0200");
+    let dev_base = git(root, &["rev-parse", "HEAD"]);
+
+    git(root, &["checkout", "-b", "feat/multi-deploy-project"]);
+    fs::write(root.join("feat.txt"), "deploy\n").unwrap();
+    git(root, &["add", "feat.txt"]);
+    git_at(
+        &["commit", "-m", "feat(deploy): multi-project"],
+        "2025-10-27T15:05:00+0100",
+    );
+    let feat = git(root, &["rev-parse", "HEAD"]);
+    fs::write(root.join("docs.txt"), "docs\n").unwrap();
+    git(root, &["add", "docs.txt"]);
+    git_at(
+        &["commit", "-m", "docs: image policy"],
+        "2025-10-27T15:05:10+0100",
+    );
+    let docs = git(root, &["rev-parse", "HEAD"]);
+
+    git(root, &["checkout", "dev"]);
+    git_at(
+        &[
+            "merge",
+            "--no-ff",
+            "feat/multi-deploy-project",
+            "-m",
+            "Merge branch 'feat/multi-deploy-project' into 'dev'",
+        ],
+        "2025-10-27T15:38:00+0100",
+    );
+    let dev_merge = git(root, &["rev-parse", "HEAD"]);
+
+    git(root, &["checkout", "-b", "chore/init-main", "main"]);
+    git_at(
+        &[
+            "merge",
+            "--allow-unrelated-histories",
+            "--no-ff",
+            &docs,
+            "-m",
+            "chore: merge dev into main",
+        ],
+        "2025-10-27T15:05:20+0100",
+    );
+    let init_main_merge = git(root, &["rev-parse", "HEAD"]);
+
+    git(root, &["checkout", "main"]);
+    git_at(
+        &[
+            "merge",
+            "--no-ff",
+            "chore/init-main",
+            "-m",
+            "Merge branch 'chore/init-main' into 'main'",
+        ],
+        "2025-10-27T15:38:10+0100",
+    );
+    let main_merge = git(root, &["rev-parse", "HEAD"]);
+
+    // Also add a commit with an older timestamp than its parent to verify
+    // topological order is still strictly preserved under clock skew.
+    git(root, &["checkout", "-b", "skew", &dev_base]);
+    fs::write(root.join("skew.txt"), "skew\n").unwrap();
+    git(root, &["add", "skew.txt"]);
+    git_at(
+        &["commit", "-m", "backdated child"],
+        "2025-10-19T00:00:00+0200",
+    );
+    let backdated_child = git(root, &["rev-parse", "HEAD"]);
+    git(root, &["checkout", "main"]);
+
+    let repo = Repository::open(root).unwrap();
+    let commits = repo.page(0, 50).unwrap().commits;
+    let index_of = |id: &str| {
+        commits
+            .iter()
+            .position(|commit| commit.id == id)
+            .expect("commit present in page")
+    };
+
+    // Every child must still precede all of its parents (topological invariant).
+    for (row, commit) in commits.iter().enumerate() {
+        for parent in &commit.parents {
+            assert!(
+                row < index_of(parent),
+                "child {} (row {row}) must appear before parent {parent} (row {})",
+                commit.subject,
+                index_of(parent)
+            );
+        }
+    }
+
+    // Newer branches stay above the 4-month-old initial commit instead of being
+    // pushed below it by --topo-order's depth-first stack.
+    assert_eq!(commits[0].id, main_merge);
+    assert_eq!(commits[1].id, dev_merge);
+    assert_eq!(commits[2].id, init_main_merge);
+    assert!(index_of(&dev_merge) < index_of(&initial));
+    assert!(index_of(&docs) < index_of(&initial));
+    assert!(index_of(&feat) < index_of(&initial));
+    assert!(index_of(&dev_base) < index_of(&initial));
+    assert!(index_of(&backdated_child) < index_of(&dev_base));
+}

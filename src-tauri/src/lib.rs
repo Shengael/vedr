@@ -833,7 +833,7 @@ impl Repository {
         }
         let mut command = command(&self.root);
         command
-            .args(["log", "--topo-order", "-z", LOG_FORMAT])
+            .args(["log", "--date-order", "-z", LOG_FORMAT])
             .args(extra)
             .arg("--stdin");
         let (mut child, feeder, errors) = spawn(command, (tips.join("\n") + "\n").into_bytes())?;
