@@ -7,7 +7,7 @@ Vedr est un client Git de bureau natif pour macOS conçu pour explorer, comparer
 - [Démarrage et chargement](#démarrage-et-chargement) · [Multi-dépôts, onglets et Launchpad](#multi-dépôts-onglets-et-launchpad) · [Graphe, inspecteur droit et diff plein écran](#graphe-inspecteur-droit-et-diff-plein-écran)
 - [Branches, worktrees et conflits](#branches-worktrees-et-conflits) · [Modifications locales, index et stashs](#examiner-les-modifications-locales)
 - [Réécriture et squash](#réécrire-lhistorique-et-squash) · [Profils, Préférences, OAuth et clonage](#profils-préférences-oauth-et-clonage)
-- [Terminal intégré, Activity Logs et outils avancés](#terminal-intégré-activity-logs-et-outils-avancés) · [Points d’entrée du code](#points-dentrée-du-code) · [Construire et vérifier](#construire-et-vérifier)
+- [Terminal intégré, Journal d’activité et outils avancés](#terminal-intégré-journal-dactivité-et-outils-avancés) · [Points d’entrée du code](#points-dentrée-du-code) · [Construire et vérifier](#construire-et-vérifier)
 
 Le [périmètre produit](PRODUCT.md) décrit les usages livrés, le [plan de route](ROADMAP.md) synthétise l’architecture des 5 jalons réalisés, la [charte illustrée](charte_graphique_vedr.md) présente l’identité de marque et les parcours, le [système de design](DESIGN.md) précise les tokens et composants, l’[inventaire GitKraken](gitkraken.md) évalue la parité fonctionnelle et [AGENTS.md](AGENTS.md) rassemble les conventions techniques du dépôt.
 

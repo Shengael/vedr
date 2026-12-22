@@ -162,7 +162,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 610; letter-spacing: -.025em; }
 .diff-content { overflow: auto; min-height: 0; }
 .diff-hunk { min-height: 27px; padding: 5px 13px; border-bottom: 1px solid var(--border); background: var(--panel); color: var(--text-subtle); font: 11px var(--mono); }
 .diff-row { display: grid; grid-template-columns: 39px 39px 21px minmax(max-content, 1fr); align-items: start; min-height: 24px; font: 13px/24px var(--mono); }
-.diff-row span, .diff-row code { padding-inline: 5px; }
+.diff-row > span, .diff-row > code { padding-inline: 5px; }
 .diff-row .line-no { text-align: right; color: var(--muted); }
 .diff-row code { white-space: pre; font: inherit; }
 .diff-row.add { background: var(--diff-add-surface); }

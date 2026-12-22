@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { patchRows } from "../prototype/git-graph.mjs";
 import {
@@ -80,4 +81,13 @@ test("builds nested file tree and renders image diff modes", () => {
 
   const swipe = renderImageDiffHtml("data:image/png;base64,AA==", "data:image/png;base64,BB==", "swipe", 40);
   assert.ok(swipe.includes("clip-path: inset(0 60% 0 0)"));
+});
+
+test("syntax token spans do not inherit diff-row gutter padding", async () => {
+  const html = highlightSyntax("operatorScope.isUnattached(operatorRoles)", "scope.ts");
+  assert.equal(html, 'operatorScope.<span class="tok-fn">isUnattached</span>(operatorRoles)');
+
+  const css = await readFile(new URL("../prototype/vedr.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /\.diff-row\s+span\b/);
+  assert.match(css, /\.diff-row\s*>\s*span\b/);
 });

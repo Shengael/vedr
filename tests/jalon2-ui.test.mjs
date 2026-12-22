@@ -148,7 +148,7 @@ test("Jalon 2: 3-column right inspector, Path/Tree/All files, Central Split Diff
   await writeFile(path.join(repo, "README.md"), "# Demo\n");
   git(repo, "add", ".");
   git(repo, "commit", "-m", "Base commit\n\nBody explaining base design.");
-  await writeFile(path.join(repo, "src/auth/session.ts"), "export const sessionTimeout = 30;\nexport const retries = 3;\nexport const extraFlag = true;\n");
+  await writeFile(path.join(repo, "src/auth/session.ts"), "export const sessionTimeout = 30;\nexport const retries = 3;\nexport const extraFlag = operatorScope.isUnattached(operatorRoles);\n");
   git(repo, "commit", "-am", "Reduce timeout and add flag\n\nDetailed change notes here.");
 
   let browser;
@@ -174,6 +174,14 @@ test("Jalon 2: 3-column right inspector, Path/Tree/All files, Central Split Diff
     await browser.wait("document.querySelector('#central-diff-view:not([hidden])') !== null && document.querySelector('#branch-rail:not([hidden])') !== null", "Central diff opens and collapses left panel into icon rail");
     await browser.wait("document.querySelector('.diff-split-row') !== null && document.querySelector('.diff-word-add') !== null", "Split diff renders with intra-line highlights");
     assert.ok(await browser.evaluate("document.querySelector('.diff-split-cell.hatch') !== null"), "Hatch alignment zone present for added line");
+    const splitTokenPadding = await browser.evaluate(`(() => {
+      const fnTok = [...document.querySelectorAll('.diff-split-cell code .tok-fn')]
+        .find((el) => el.textContent === 'isUnattached');
+      if (!fnTok) return null;
+      const style = getComputedStyle(fnTok);
+      return { left: style.paddingLeft, right: style.paddingRight };
+    })()`);
+    assert.deepEqual(splitTokenPadding, { left: "0px", right: "0px" }, "Split diff syntax tokens must not have horizontal padding");
 
     // Intra-diff search
     await browser.evaluate(`
@@ -186,6 +194,24 @@ test("Jalon 2: 3-column right inspector, Path/Tree/All files, Central Split Diff
     // Switch to File View and back to Diff View + Inline/Hunk
     await browser.evaluate("document.querySelector('[data-diff-view-kind=\"file\"]').click()");
     await browser.wait("document.querySelector('.diff-mode-file') !== null", "File View renders full file");
+    const tokenPadding = await browser.evaluate(`(() => {
+      const row = [...document.querySelectorAll('.diff-mode-file .diff-row')]
+        .find((el) => el.textContent.includes('isUnattached'));
+      const fnTok = row?.querySelector('code .tok-fn');
+      const lineNo = row?.querySelector('.line-no');
+      if (!fnTok || !lineNo) return null;
+      const tokStyle = getComputedStyle(fnTok);
+      const gutterStyle = getComputedStyle(lineNo);
+      return {
+        token: { left: tokStyle.paddingLeft, right: tokStyle.paddingRight },
+        gutter: { left: gutterStyle.paddingLeft, right: gutterStyle.paddingRight },
+      };
+    })()`);
+    assert.deepEqual(
+      tokenPadding,
+      { token: { left: "0px", right: "0px" }, gutter: { left: "5px", right: "5px" } },
+      "Syntax token spans must not inherit diff-row gutter padding"
+    );
     await browser.evaluate("document.querySelector('[data-diff-view-kind=\"diff\"]').click()");
     await browser.evaluate("document.querySelector('[data-diff-mode=\"hunk\"]').click()");
     await browser.wait("document.querySelector('.diff-mode-hunk') !== null", "Hunk mode active");
