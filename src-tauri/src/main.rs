@@ -273,6 +273,7 @@ fn main() {
         fetch_repository,
         checkout_branch,
         git_request,
+        context_menu::copy_to_clipboard,
         context_menu::commit_context_menu
     ]);
     #[cfg(feature = "native-smoke")]
@@ -295,6 +296,7 @@ fn main() {
             fetch_repository,
             checkout_branch,
             git_request,
+            context_menu::copy_to_clipboard,
             context_menu::commit_context_menu,
             native_smoke_report,
             native_smoke_network,

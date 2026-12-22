@@ -1,5 +1,5 @@
 import { formText } from "./form-text.mjs";
-import { applyTheme, themes } from "./themes.mjs";
+import { applyTheme, families, themeChoice, themeId } from "./themes.mjs";
 import { appPreferences } from "./preferences.mjs";
 
 // Full-page GitKraken-inspired Preferences view for Vedr.
@@ -17,23 +17,6 @@ const GLOBAL_SECTIONS = [
   { id: "terminal", label: "Terminal intégré", icon: "terminal", group: "Interface & Outils" },
   { id: "external", label: "Outils externes", icon: "external", group: "Interface & Outils" },
 ];
-
-/** @type {Partial<Record<string, [string, string, string, string]>>} */
-const THEME_SWATCHES = {
-  vedr: ["#0d0f12", "#14171d", "#f59e0b", "#2dd4bf"],
-  "neutral-dark": ["#171719", "#202023", "#f59e0b", "#afb9e8"],
-  "neutral-light": ["#f5f5f7", "#ffffff", "#8c4e0b", "#495783"],
-  "chat-dark": ["#161817", "#1f2220", "#f59e0b", "#77d4ab"],
-  "chat-light": ["#f5f8f6", "#ffffff", "#8c4e0b", "#246949"],
-  "grove-dark": ["#131a15", "#1a241d", "#f59e0b", "#b6d77d"],
-  "grove-light": ["#f2f6ec", "#fcfff8", "#8c4e0b", "#456523"],
-  "ocean-dark": ["#101922", "#172331", "#f59e0b", "#7bd5f7"],
-  "ocean-light": ["#eef5fa", "#fcfeff", "#8c4e0b", "#215e83"],
-  "ember-dark": ["#201715", "#291e1a", "#f59e0b", "#ffb187"],
-  "ember-light": ["#faf3ee", "#fffbf7", "#8c4e0b", "#8a462c"],
-  "iris-dark": ["#1b1624", "#241e2e", "#f59e0b", "#c9a6f4"],
-  "iris-light": ["#f7f2fb", "#fffcff", "#8c4e0b", "#724397"],
-};
 
 const REPO_SECTIONS = [
   { id: "repo-hooks", label: "Git Hooks", icon: "terminal" },
@@ -90,6 +73,7 @@ export function createSettingsController({
   let sshPreview = null;
   /** @type {{text: string, isError: boolean} | null} */
   let feedback = null;
+  let feedbackTimer = 0;
   /** @type {OAuthPending | null} */
   let oauthPending = null; // { sessionId, provider, tabId, userCode, verificationUri, authorizeUrl, redirectUri }
   /** @type {number | null} */
@@ -185,14 +169,16 @@ export function createSettingsController({
       if (requested !== revision) return;
       await load();
       if (requested !== revision) return;
-      const select = view?.querySelector("#set-ui-theme");
-      if (select instanceof HTMLSelectElement) select.value = settings?.theme ?? applyTheme("vedr");
+      const picker = view?.querySelector("#theme-picker");
+      if (picker) picker.innerHTML = themePicker(settings?.theme ?? "vedr");
       setFeedback("Erreur d’enregistrement : " + String(err), true);
     }
   }
 
   /** @param {string} text */
   function setFeedback(text, isError = false) {
+    window.clearTimeout(feedbackTimer);
+    if (text && !isError) feedbackTimer = window.setTimeout(() => { setFeedback(""); }, 4500);
     feedback = text ? { text, isError } : null;
     const banner = view?.querySelector("#settings-feedback");
     if (banner instanceof HTMLElement) {
@@ -444,7 +430,7 @@ export function createSettingsController({
     return (
       '<div class="settings-section">' +
       "<h1>Profils</h1>" +
-      '<p class="settings-lead">Séparez vos environnements Pro (Affluences) et Perso (Shengael) : identité Git, dossiers, remotes et comptes Forge associés.</p>' +
+      '<p class="settings-lead">Chaque profil retrouve ses onglets, ses workspaces, ses favoris, ses dépôts récents et ses comptes GitHub et GitLab. Le changement de profil conserve les fichiers et les modifications locales.</p>' +
       '<div class="settings-card">' +
       '<label class="settings-check"><input type="checkbox" data-setting="syncGitconfigWithProfile"' +
       (s.syncGitconfigWithProfile ? " checked" : "") +
@@ -569,20 +555,9 @@ export function createSettingsController({
         " connecté. Connectez-vous via votre navigateur (OAuth) ou avec un Personal Access Token ci-dessous.</p>";
 
     const savedClientId = settings?.[currentTab.clientIdKey] || "";
-    const profileOptionsHtml = pState.profiles
-      .map(
-        (p) =>
-          '<option value="' +
-          esc(p.id) +
-          '"' +
-          (p.id === pState.activeProfileId ? " selected" : "") +
-          ">" +
-          esc(p.name) +
-          "</option>"
-      )
-      .join("");
-    const defaultAccountName =
-      currentTab.provider === "gitlab" ? "Affluences GitLab" : "Shengael GitHub";
+    const profileName = profiles.activeProfile()?.name || pState.activeProfileId;
+    const profileField = '<input type="hidden" name="profileId" value="' + esc(pState.activeProfileId) + '">';
+    const defaultAccountName = profileName + " " + currentTab.label;
 
     const pendingForTab = oauthPending && oauthPending.tabId === currentTab.id ? oauthPending : null;
     const oauthPendingHtml = pendingForTab
@@ -648,7 +623,8 @@ export function createSettingsController({
 
     return (
       '<div class="settings-section">' +
-      "<h1>Intégrations Forge</h1>" +
+      "<h1>Intégrations · " + esc(profileName) + "</h1>" +
+      '<p class="settings-lead">Ces connexions sont réservées au profil ' + esc(profileName) + '. Changez de profil pour gérer ses autres comptes.</p>' +
       '<div class="segmented settings-int-tabs" role="tablist" aria-label="Fournisseurs Git">' +
       subNavTabs +
       "</div>" +
@@ -674,9 +650,7 @@ export function createSettingsController({
       '<label>URL de l’instance<input name="baseUrl" value="' +
       esc(currentTab.defaultUrl) +
       '" required></label>' +
-      '<label>Profil associé<select name="profileId">' +
-      profileOptionsHtml +
-      "</select></label>" +
+      profileField +
       "<label>" +
       (currentTab.provider === "gitlab" ? "Application ID (GitLab)" : "Client ID (GitHub OAuth App)") +
       '<input name="clientId" value="' +
@@ -702,9 +676,7 @@ export function createSettingsController({
       '<label>URL de l’instance<input name="baseUrl" value="' +
       esc(currentTab.defaultUrl) +
       '" required></label>' +
-      '<label>Profil associé<select name="profileId">' +
-      profileOptionsHtml +
-      "</select></label>" +
+      profileField +
       '<label>Personal Access Token<input name="token" type="password" placeholder="' +
       esc(tokenPlaceholder) +
       '" required autocomplete="off"></label>' +
@@ -771,40 +743,42 @@ export function createSettingsController({
     );
   }
 
+  /** @param {string} id */
+  function preview(id) {
+    return '<svg data-theme="' + id + '" viewBox="0 0 204 90" aria-hidden="true">' +
+      '<path fill="var(--panel)" d="M0 0H204V15H0ZM0 15H47V90H0ZM157 15H204V90H157Z"/>' +
+      '<path stroke="var(--border)" d="M0 15H204M47 15V90M157 15V90"/>' +
+      '<path fill="var(--selected)" d="M48 37H156V52H48ZM5 25H42V33H5Z"/>' +
+      '<path stroke="var(--muted)" stroke-linecap="round" stroke-width="3" opacity=".55" d="M10 42H32M10 51H37M10 60H27M85 28H134M85 60H122M85 75H139M167 29H192M167 39H184M10 8H25M36 8H55"/>' +
+      '<path stroke="var(--text)" stroke-width="3" stroke-linecap="round" d="M85 44H145"/>' +
+      '<path stroke="var(--teal)" fill="none" stroke-width="1.8" d="M60 16V90M60 28C60 36 73 32 73 44V60C73 70 60 66 60 75"/>' +
+      '<g fill="var(--teal)"><circle cx="60" cy="28" r="3"/><circle cx="73" cy="60" r="3"/><circle cx="60" cy="75" r="3"/><rect x="166" y="58" width="28" height="9" rx="3"/></g>' +
+      '<circle fill="var(--amber)" cx="73" cy="44" r="4"/></svg>';
+  }
+
+  /** @param {string} id */
+  function themePicker(id) {
+    const { family, mode } = themeChoice(id);
+    const light = preview(themeId(family, "light"));
+    const dark = preview(themeId(family, "dark"));
+    const modes = [["system", "Système", light + dark], ["light", "Clair", light], ["dark", "Sombre", dark]];
+    return '<h2>Mode d’affichage</h2><div class="scheme-grid" role="group" aria-label="Mode d’affichage">' +
+      modes.map(([key, label, art]) => '<button type="button" data-scheme="' + key + '" aria-pressed="' +
+        String(key === mode) + '"><span class="scheme-preview">' + art + '</span>' + label + '</button>').join("") +
+      '</div><h2>Thèmes</h2><div class="palette-grid" role="group" aria-label="Thèmes">' +
+      families.map(([key, label]) => '<button type="button" data-family="' + key + '" aria-pressed="' + String(key === family) +
+        '"><span class="palette-pair" aria-hidden="true"><span data-theme="' + themeId(key, "light") +
+        '"></span><span data-theme="' + themeId(key, "dark") + '"></span></span><span>' + label + '</span>' +
+        (family === key ? icon("check", true) : "") + '</button>').join("") + '</div>';
+  }
+
   function renderUiSection() {
     /** @type {Partial<AppSettings>} */
     const s = settings || {};
-    const activeThemeId = s.theme || "vedr";
-    const swatchesHtml = themes
-      .map(({ id, label }) => {
-        const pal = THEME_SWATCHES[id] || ["#0d0f12", "#14171d", "#f59e0b", "#2dd4bf"];
-        return (
-          '<button type="button" class="theme-swatch-card' +
-          (id === activeThemeId ? " is-active" : "") +
-          '" data-set-theme-pick="' +
-          esc(id) +
-          '" aria-pressed="' +
-          String(id === activeThemeId) +
-          '">' +
-          '<span class="theme-swatch-dots" aria-hidden="true">' +
-          pal.map((c) => '<span style="background:' + c + '"></span>').join("") +
-          "</span>" +
-          '<span class="theme-swatch-name">' +
-          esc(label) +
-          "</span></button>"
-        );
-      })
-      .join("");
     return (
       '<div class="settings-section">' +
-      "<h1>Apparence UI</h1>" +
+      '<h1>Apparence</h1><div id="theme-picker">' + themePicker(s.theme || "vedr") + '</div>' +
       '<div class="settings-form-rows">' +
-      '<div class="settings-row"><label for="set-ui-theme">Thème</label><div class="settings-control"><select id="set-ui-theme" data-setting="theme">' +
-      themes.map(({ id, label }) => '<option value="' + esc(id) + '"' +
-        (id === activeThemeId ? " selected" : "") + ">" + esc(label) + "</option>").join("") +
-      '</select><div class="theme-swatch-grid" role="group" aria-label="Aperçu des thèmes">' +
-      swatchesHtml +
-      "</div></div></div>" +
       '<div class="settings-row"><label for="set-ui-avatars">Avatars d’auteurs</label><div class="settings-control"><label class="settings-check"><input id="set-ui-avatars" type="checkbox" data-setting="showAvatars"' +
       (s.showAvatars ? " checked" : "") +
       "> Afficher les avatars des auteurs dans le graphe de commits</label></div></div>" +
@@ -1213,12 +1187,17 @@ export function createSettingsController({
         render();
         return;
       }
-      if (btn.dataset.setThemePick) {
-        const picked = btn.dataset.setThemePick;
-        const select = view.querySelector("#set-ui-theme");
-        if (select instanceof HTMLSelectElement) select.value = picked;
+      if (btn.dataset.scheme || btn.dataset.family) {
+        const picker = view.querySelector("#theme-picker");
+        if (!picker) return;
+        const family = btn.dataset.family ?? picker.querySelector('[data-family][aria-pressed="true"]')?.getAttribute("data-family");
+        const mode = btn.dataset.scheme ?? picker.querySelector('[data-scheme][aria-pressed="true"]')?.getAttribute("data-scheme");
+        if (!family || !mode) return;
+        const picked = themeId(family, mode);
+        picker.innerHTML = themePicker(picked);
+        const selector = btn.dataset.scheme ? '[data-scheme][aria-pressed="true"]' : '[data-family][aria-pressed="true"]';
+        picker.querySelector(selector)?.closest("button")?.focus({ preventScroll: true });
         await saveSettings({ theme: picked });
-        render();
         return;
       }
       if (btn.dataset.setDeleteProfile) {
@@ -1537,6 +1516,7 @@ export function createSettingsController({
     open,
     close,
     isOpen: () => visible,
+    currentSection: () => visible ? activeSection : null,
     getSettings: () => settings,
   };
 }

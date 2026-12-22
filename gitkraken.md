@@ -6,12 +6,13 @@ Les mentions **Couvert**, **Partiel** et **Absent** reflètent l’état réel l
 
 ## Apparence et lisibilité
 
-- **Couvert** — Comparer les palettes dans [les préférences de Vedr](README.md#thèmes-et-contrôles-de-développement), passer du clair au sombre et retrouver le choix enregistré au lancement suivant.
+- **Couvert** — Comparer les palettes dans [les préférences de Vedr](README.md#choisir-un-thème), suivre l’apparence de macOS ou choisir le mode clair ou sombre et retrouver le choix enregistré au lancement suivant.
 - **Partiel** — Le choix porte sur les thèmes fournis. Le sélecteur ne permet pas de composer ni d’importer une palette personnelle.
 
 ## Visualisation, diff et diagnostic de l’historique
 
 - **Couvert** — Lire les divergences et les fusions dans le graphe, avec les branches, les tags et les badges MR/PR (`!N` / `#N`). Rechercher un commit par sujet, auteur ou SHA au-delà de la page courante. Suivre l’historique d’un fichier (`--follow`) et utiliser le blame (1 500 premières lignes) depuis un commit ou une comparaison A/B, avec **Retour à la comparaison** restaurant le contexte et la position du graphe.
+- **Couvert** — [Lire les branches et les tags](README.md#lire-les-branches-et-les-tags) à gauche du graphe. Les icônes locale et distante peuvent partager une étiquette. Le nom atténué au survol ou au focus suggère une branche en suivant les premiers parents.
 - **Couvert** — Comparer deux commits (ou une plage via `Maj + clic`), ou un commit et la copie de travail (WIP), et choisir le parent de référence sur un merge.
 - **Couvert** — Filtrer le panneau des références, isoler une branche locale ou distante avec **Solo**, épingler une branche à gauche, configurer les colonnes (SHA, auteur, date, mémorisées par dépôt), activer les **avatars d’auteurs**, **Smart Branch Visibility** et la **profondeur du graphe** (réglable dans Colonnes / Préférences, plafonnée à 300 commits par page côté backend).
 - **Couvert** — **Inspecteur droit + Diff central plein écran.** L’inspecteur droit affiche les métadonnées du commit et la liste complète des fichiers (**Path / Tree / Tous**). Un **simple clic sur un fichier** ouvre le diff en grand format au centre (repli automatique du panneau gauche en rail d’icônes, retour via `×` ou `Échap`) en modes **Split** (avec hachures d’alignement), **Inline**, **Hunk** et **File View**, avec coloration syntaxique, diff intra-ligne, *Sans espaces*, expansion de contexte, *Word wrap*, recherche intra-diff (`⌘F`), navigation par hunk (`⌥↑`/`⌥↓`), diff d’images (*2-up*, *swipe*, *onion-skin*) et ouverture dans l’éditeur externe.
@@ -22,7 +23,7 @@ Les mentions **Couvert**, **Partiel** et **Absent** reflètent l’état réel l
 
 ## Préparation, conflits et récupération des changements
 
-- **Couvert** — Indexer, désindexer et créer un commit, avec sélection partielle par bloc (hunk) ou par ligne sur les diffs texte compatibles, garde-fou d’identité avant commit et modale **Hook Failed** en cas de rejet d’un hook Git.
+- **Couvert** — Indexer, désindexer et créer un commit, avec sélection partielle par bloc (hunk) ou par ligne sur les diffs texte compatibles, y compris [en Split dans le WIP](README.md#examiner-les-modifications-locales), garde-fou d’identité avant commit et modale **Hook Failed** en cas de rejet d’un hook Git.
 - **Couvert** — Abandonner les modifications suivies (par fichier ou globalement) et **restaurer directement un fichier depuis un ancien commit** dans la copie de travail (avec confirmation explicite et protection des fichiers non suivis ou ignorés).
 - **Couvert** — Créer, inspecter, restaurer un fichier, réappliquer, supprimer ou faire un **Pop** sur un stash (y compris avec fichiers non suivis).
 - **Couvert** — **Résolution guidée de conflits** (bandeau d’état + dialogue modal, choix *Mine / Theirs / Both / Theirs first* bloc par bloc au clavier `1`/`2`/`3`/`4`, `Entrée` pour valider et passer au fichier suivant, conflits binaires, *Continue / Skip / Abort*) et prédiction sans toucher au worktree via `git merge-tree`.
@@ -31,6 +32,8 @@ Les mentions **Couvert**, **Partiel** et **Absent** reflètent l’état réel l
 
 ## Réécriture de l’historique et gestion des branches
 
+- **Couvert** — [Menu au clic droit](README.md#menus-du-graphe) adapté à la branche active, aux autres branches locales ou distantes et aux commits de l’historique. On peut notamment définir le suivi, extraire une branche distante, créer un tag léger ou annoté, copier un patch ou l’appliquer sur la branche active.
+- **Partiel** — La suppression locale et la suppression distante se confirment séparément. Vedr vérifie que la branche distante pointe encore sur le commit attendu avant de la supprimer.
 - **Couvert** — Cherry-pick multi-commits ordonné, rebase interactif (`pick`, `reword`, `squash`, `fixup`, `drop`) testé en worktree temporaire, **Squash plusieurs commits…** direct (et bouton *Tout squash en 1 commit* + *Squash…* sur une plage A/B), création, **renommage** et **suppression** de branche (bouton corbeille au survol + menu contextuel au clic droit, suppression sûre `-d` avec bascule guidée vers `-D` si non fusionnée), **glisser-déposer d’une branche sur une autre** (Merge / Rebase / Fast-forward), fast-forward sans checkout (`git update-ref`), **Reset** (soft/mixed/hard) et **Revert**.
 - **Partiel** — **Undo / Redo** multi-niveaux pendant la session via deux piles : *Opérations → Annuler / Rétablir la réécriture* (cherry-pick, rebase, squash) et *Undo / Redo* de la barre supérieure (commit, création de branche avec ou sans checkout, renommage et suppression de branche, fast-forward, merge, rebase, reset, revert). Le checkout simple et le Pull UI ne sont pas encore enregistrés dans cette pile.
 
@@ -42,16 +45,16 @@ Les mentions **Couvert**, **Partiel** et **Absent** reflètent l’état réel l
 - **Couvert** — **Clonage multi-providers.** Onglets `URL`, `GitLab`, `GitHub` (instances self-managed via le compte associé), recherche dans les dépôts distants accessibles, destination mémorisée par profil, **Shallow Clone** (`--depth`) et **Sparse Checkout**.
 - **Partiel** — **Synchronisation.** Checkout local/distant (réalignement, nouvelle branche ou ouverture de worktree), Fetch, Pull en *fast-forward* et Push sans forçage avec suivi amont dans l’interface. Les modes Pull *Merge*/*Rebase* et Push `--force-with-lease`/tags sont prêts dans le backend Rust (`branch_ops.rs`) mais pas encore exposés dans le dialogue réseau.
 - **Couvert** — **Worktrees.** Section dédiée *Worktrees* dans le panneau gauche : lister, créer, ouvrir en onglet dédié, verrouiller, supprimer (y compris depuis l’onglet du worktree actif avec fermeture auto, retour au dépôt principal, prune si déjà absent et dialogue `--force` si dirty) et pruner.
-- **Couvert** — **Profils pro/perso (`Affluences` ↔ `Shengael`), Préférences & OAuth.** Profils isolant identité Git, comptes GitLab/GitHub, workspaces et dossier de clone *(les onglets restent partagés)*, écran Préférences complet (`⌘,`), synchronisation `~/.gitconfig` + `includeIf` + garde-fou avant commit, assistant `~/.ssh/config` avec aperçu, **connexion navigateur OAuth** (GitLab PKCE + refresh auto, GitHub Device Flow) ou PAT stockés exclusivement dans le Trousseau macOS.
+- **Couvert** — **Profils pro/perso (`Affluences` ↔ `Shengael`), Préférences & OAuth.** [Chaque profil](README.md#changer-de-profil) conserve ses comptes GitLab/GitHub, workspaces, onglets, favoris, dépôts récents, dossier de clonage et identité Git attendue. Les changements sur disque restent visibles dans les profils qui ouvrent le même dépôt. Écran Préférences complet (`⌘,`), synchronisation `~/.gitconfig` + `includeIf` + garde-fou avant commit, assistant `~/.ssh/config` avec aperçu, **connexion navigateur OAuth** (GitLab PKCE + refresh auto, GitHub Device Flow) ou PAT stockés exclusivement dans le Trousseau macOS.
 - **Couvert** — Visibilité et actions dédiées **Sous-modules** (`init`/`update`) et **Git LFS** (`lfs pull`).
 
 [Workspaces et Repo Management](https://help.gitkraken.com/gitkraken-desktop/workspaces/) · [Profils](https://help.gitkraken.com/gitkraken-desktop/profiles/) · [Clonage](https://help.gitkraken.com/gitkraken-desktop/open-clone-init/) · [Sous-modules](https://help.gitkraken.com/gitkraken-desktop/desktop-working-with-repositories/) · [Git LFS](https://help.gitkraken.com/gitkraken-desktop/git-lfs/) · [Worktrees](https://help.gitkraken.com/gitkraken-desktop/worktrees/)
 
 ## Merge / Pull requests, journaux et liens directs
 
-- **Couvert** — Sections `PULL / MERGE REQUESTS` et `ISSUES` dans le panneau gauche, badge MR/PR sur les branches du graphe (`!N` / `#N`), création de MR/PR avec templates et `merge-tree`, **`View changes`** branché nativement sur le diff Split A/B de Vedr, et *Start branch from issue*.
+- **Couvert** — Sections `PULL / MERGE REQUESTS` et `ISSUES` dans le panneau gauche, badge MR/PR sur les branches du graphe (`!N` / `#N`), création de MR/PR avec templates et `merge-tree`, **View changes** pour ouvrir la comparaison A/B dans le mode courant (Split par défaut), et *Start branch from issue*.
 - **Couvert** — **Activity Logs** (opérations Git tracées, durée, statut et sortie) et modale **Hook Failed** en cas d’échec d’un hook de commit.
-- **Partiel** — Copier un lien direct vers la forge : bouton **Lien Forge** câblé sur les commits dans l’inspecteur (les URLs branche / tag / MR existent dans `build_forge_url` côté Rust) et bouton **Ouvrir** dans le navigateur depuis le Launchpad.
+- **Partiel** — Copier le lien d’un commit depuis **Lien Forge** ou le [menu du graphe](README.md#menus-du-graphe), et celui d’une branche distante par clic droit. Le Launchpad ouvre les MR/PR dans le navigateur. Les liens de tags et de MR/PR restent à intégrer au menu de copie.
 
 [Diff de PR](https://help.gitkraken.com/gitkraken-desktop/diff/) · [Activity Logs](https://help.gitkraken.com/gitkraken-desktop/activity-logs/) · [Liens directs](https://help.gitkraken.com/gitkraken-desktop/linking/)
 

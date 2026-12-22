@@ -190,6 +190,10 @@ fn mr_preview_loads_template_runs_merge_tree_and_prepares_ab_comparison() {
         format!("https://gitlab.com/affluences/lineberty/app/-/commit/{tip}")
     );
     assert_eq!(
+        build_forge_url(&repo, "branch", "feature/#45").unwrap(),
+        "https://gitlab.com/affluences/lineberty/app/-/tree/feature/%2345"
+    );
+    assert_eq!(
         build_forge_url(&repo, "mr", "!561").unwrap(),
         "https://gitlab.com/affluences/lineberty/app/-/merge_requests/561"
     );

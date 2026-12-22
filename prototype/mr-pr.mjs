@@ -51,13 +51,16 @@ export function createMrPrController({
       return;
     }
     try {
-      overview = await call("repoForgeOverview", { repoPath: repo.path });
+      const result = await call("repoForgeOverview", { repoPath: repo.path });
+      if (repo !== getRepo()) return;
+      overview = result;
       mrByBranch = new Map();
       for (const mr of overview?.mergeRequests || []) {
         if (mr.sourceBranch) mrByBranch.set(mr.sourceBranch, mr);
       }
       renderSidebar();
     } catch {
+      if (repo !== getRepo()) return;
       overview = null;
       mrByBranch.clear();
       renderSidebar();
@@ -138,13 +141,13 @@ export function createMrPrController({
         "</p>";
   }
 
-  /** @param {string | null} sourceOverride */
-  async function openCreateDialog(sourceOverride = null) {
+  /** @param {string | null} sourceOverride @param {string | null} targetOverride */
+  async function openCreateDialog(sourceOverride = null, targetOverride = null) {
     const repo = getRepo();
     if (!repo || !createDialog) return;
     const localBranches = repo.refs.filter((r) => r.kind === "branch").map((r) => r.name);
     const source = sourceOverride || repo.branch || localBranches[0] || "";
-    const defaultTarget =
+    const defaultTarget = targetOverride ||
       localBranches.find((b) => b === "main" || b === "master" || b === "develop") ||
       localBranches[0] ||
       "main";
@@ -159,6 +162,7 @@ export function createMrPrController({
     } catch {
       preview = null;
     }
+    if (getRepo() !== repo) return;
     const mt = preview?.mergePreview;
     const mergeBox = mt
       ? mt.clean
@@ -222,13 +226,13 @@ export function createMrPrController({
   }
 
   /** @param {string} kind @param {string} target */
-  async function copyForgeLink(kind, target) {
+  async function copyForgeLink(kind, target, remote = "origin") {
     const repo = getRepo();
     if (!repo) return;
     try {
-      const url = await call("buildForgeUrl", { repoPath: repo.path, kind, target });
+      const url = await call("buildForgeUrl", { repoPath: repo.path, kind, target, remote });
       if (url === null) return null;
-      await navigator.clipboard.writeText(url).catch(() => {});
+      await invoke?.("copy_to_clipboard", { text: url });
       onStatus?.("Lien Forge copié : " + url);
       return url;
     } catch (err) {

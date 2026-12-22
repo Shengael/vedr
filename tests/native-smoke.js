@@ -28,11 +28,10 @@
     button("#settings-btn").click();
     await wait(() => button('[data-settings-nav="ui"]'), "Préférences natives");
     button('[data-settings-nav="ui"]').click();
-    await wait(() => button("#set-ui-theme"), "Sélecteur de thème");
+    await wait(() => button("#theme-picker"), "Sélecteur de thème");
     for (const id of ["ocean-light", "vedr"]) {
-      const select = button("#set-ui-theme");
-      select.value = id;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      button(id === "vedr" ? "[data-family=vedr]" : "[data-family=ocean]").click();
+      button(id === "vedr" ? "[data-scheme=dark]" : "[data-scheme=light]").click();
       await wait(() => document.documentElement.dataset.theme === id &&
         getComputedStyle(document.documentElement).colorScheme === (id === "vedr" ? "dark" : "light"), "Palette " + id);
       await capture("preferences-" + id);

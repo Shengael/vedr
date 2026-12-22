@@ -532,11 +532,18 @@ export function createRepoHub({
   return {
     show,
     hide,
+    reset() {
+      refreshSeq++;
+      snapshot = null;
+      query = "";
+      if (searchInput) searchInput.value = "";
+      renderLoading();
+    },
     refresh,
     openNewWorkspaceDialog,
     isVisible: () => visible,
     getSnapshot: () => snapshot,
-    saveTabs: (/** @type {import("./workspace-types.js").TabSnapshot} */ payload) => workspaceCall("saveTabs", payload).catch(() => {}),
+    saveTabs: (/** @type {import("./workspace-types.js").TabSnapshot} */ payload) => workspaceCall("saveTabs", payload),
     getState: () => workspaceCall("getState").catch(() => null),
   };
 }

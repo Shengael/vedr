@@ -41,9 +41,9 @@ Le bundle macOS utilise l’[icône ICNS du projet](src-tauri/icons/icon.icns). 
 
 ## 3. Palette de Couleurs
 
-Les couleurs ci-dessous décrivent le thème Vedr. Pour les variantes claires et sombres, se référer aux [palettes CSS](prototype/themes.css). Les boutons, champs et dialogues suivent les [conventions des composants](DESIGN.md#components). Les couleurs ANSI du terminal restent indépendantes du thème.
+Les couleurs ci-dessous décrivent la palette Vedr en mode sombre. Pour les variantes claires et sombres, se référer aux [palettes CSS](prototype/themes.css). Les boutons, champs et dialogues suivent les [conventions des composants](DESIGN.md#components). Les couleurs ANSI du terminal restent indépendantes du thème.
 
-Une palette conçue en **Dark Mode par défaut**, avec des couleurs sémantiques calibrées pour les graphes de commits et les *diffs*.
+Dans [Apparence UI](README.md#choisir-un-thème), les miniatures reprennent la disposition du graphe. Le mode **Système** juxtapose les variantes claire et sombre. La coche identifie la palette choisie indépendamment des couleurs.
 
 ### Surfaces & Interface (Neutres froids)
 
@@ -100,7 +100,8 @@ L’interface utilise Inter et le code utilise une police à chasse fixe, JetBra
 
 ## 5. Règles de lisibilité du graphe
 
-- **Repères stables.** L’épingle choisit la voie de premier parent placée à gauche du graphe lorsqu’elle est visible. Les libellés identifient les références et les badges MR/PR (`!N`). Un commit peut appartenir à plusieurs branches.
+- **Repères stables.** L’épingle choisit la voie de premier parent placée à gauche du graphe lorsqu’elle est visible. La colonne **Branches / Tags** précède les voies. Un trait relie chaque groupe d’étiquettes à son nœud. L’écran et le nuage distinguent les branches locales et distantes, y compris lorsqu’elles partagent un nom et un commit. Les badges MR/PR portent leur numéro (`!N` ou `#N`).
+- **Suggestion au survol et au clavier.** Un nom atténué indique une branche possible sur une ligne sans étiquette de branche. Un commit peut appartenir à plusieurs branches. La suggestion reste distincte des références réelles et conserve le menu du commit.
 - **Formes qui indiquent la topologie.** Le commit ordinaire utilise un nœud plein et le merge un nœud creux. Les connexions principales font 2 px et les connexions secondaires de merge 1,65 px. Les libellés distinguent `HEAD`, la référence épinglée et `WIP`.
 - **États cumulables.** Le survol nuance le fond. La sélection ajoute un fond distinct et une barre latérale persistante. Le focus clavier ajoute un contour indépendant. Un résultat de recherche souligne le texte correspondant. Les repères `A/B` identifient les bornes sur les lignes affichées.
 - **Hiérarchie adaptative.** Les seuils responsive de masquage automatique des colonnes (Auteur, Date) et le passage en retour à la ligne de la barre d’actions supérieure (sans masquage des contrôles) sont détaillés dans [DESIGN.md](DESIGN.md#layout). Le SHA reste toujours visible en automatique.
@@ -118,12 +119,12 @@ Les trois schémas ci-dessous illustrent le parcours de référence dans la disp
 ● ● ●  [🚀 Launchpad 1]  [📁 api ×]  [+]                 [🔔] [⚙] [● Affluences ▾]
 vedr   📁 api ▾  ⎇ correctif   Rechercher « session » [1]   Fetch  Pull  Push  Term
 ───────────────┬─────────────────────────────────────────┬─────────────────────────
-LOCAL          │ Historique     Branche courante... ▾    │ a73fc04 · Ajuste... [3]
- ✓ correctif   │ │ ●   main · épinglée [2]       34b6e21 │ Shengaël · Parent b107d
-   main        │ │ ╰─◎ Fusionne le correctif     bf2142d │ ───────────────────────
-REMOTE         │ │   ● HEAD · [session]          a73fc04 │ Fichiers (2) Path|Tree
-WORKTREES      │ │   ● Ajoute un test            b107d35 │  📄 src/session.ts    M
-PR / MR (!561) │ ●     Publie v1.8               ec94192 │  📄 test/session.ts   +
+LOCALES        │ Branches / Tags   Graphe  Commit        │ a73fc04 · Ajuste... [3]
+ ✓ correctif   │ main [2] ──────────●      Publie...     │ Shengaël · Parent b107d
+   main        │                    ◎─╮    Fusionne...   │ ───────────────────────
+DISTANTES      │ ✓ correctif ───────│─●    Ajuste...     │ Fichiers (2) Path|Tree
+WORKTREES      │                    │ ●    Ajoute...     │  📄 src/session.ts    M
+PR / MR (!561) │ v1.8 ──────────────●─╯    Version 1.8   │  📄 test/session.ts   +
 ```
 
 1. La barre supérieure d’onglets (intégrée aux feux tricolores macOS) combine Launchpad, onglets multi-dépôts, notifications, Préférences et profil actif.
@@ -137,14 +138,14 @@ PR / MR (!561) │ ●     Publie v1.8               ec94192 │  📄 test/sess
 ────┬────────────────────────────────────────────────────┬─────────────────────────
  ☰  │ [×] src/session.ts · a73fc04  [Diff|Fichier][Split]│ A ec94192 → B a73fc04
 [1] │ [Changements|Historique|Blame] [↑][↓] [🔍] [Espaces]│ Inverser A/B | Squash…
-    │ 12 │   const ttl = 300;   │ 12 │ + const ttl = 30; │ ───────────────────────
+    │ 12 │ − const ttl = 300;   │ 12 │ + const ttl = 30; │ ───────────────────────
     │ 13 │ − retry = false;     │ 13 │ + retry = true;   │ Fichiers (2) Path|Tree
     │    │ ////// (hachuré) /// │ 14 │ + logTimeout();   │ ▶📄 src/session.ts   M
     │                           [2]                      │  📄 test/session.ts   +
 ```
 
 1. Un simple clic sur un fichier replie automatiquement le panneau gauche en rail d’icônes (`40 px`) pour maximiser la largeur du code.
-2. Le diff central plein écran s’affiche en **Split** (avec coloration syntaxique, diff intra-ligne et zones hachurées) tout en gardant la liste des fichiers à droite pour passer d’un fichier à l’autre en un clic. `×` ou `Échap` ramène au graphe.
+2. Par défaut, le diff central plein écran s’affiche en **Split** (avec coloration syntaxique, diff intra-ligne et zones hachurées) tout en gardant la liste des fichiers à droite pour passer d’un fichier à l’autre en un clic. `×` ou `Échap` ramène au graphe.
 
 ### État 3 — Remonter d’un fichier au commit puis revenir à A/B
 
@@ -162,7 +163,7 @@ LOCAL          │ Historique               Comparer A/B   │ A ec94192 → B a
 
 ### WIP, stashs et écritures dans la même fenêtre
 
-- Le **WIP** précède `HEAD` en pointillés et regroupe **Indexés**, **Non indexés** et **Non suivis** à droite ; un clic sur un fichier ouvre le diff plein centre avec indexation par fichier, bloc ou ligne et restauration confirmée.
+- Le **WIP** précède `HEAD` en pointillés et regroupe **Indexés**, **Non indexés** et **Non suivis** à droite ; un clic sur un fichier ouvre le diff plein centre avec restauration confirmée. Dans les diffs texte compatibles, les commandes d’indexation par bloc et par ligne restent disponibles en Split. Les zones hachurées ne portent aucune commande.
 - Les **réécritures** (Cherry-pick, Rebase interactif, **Squash de commits** direct) et le **bandeau d’état conflictuel** s’affichent dans la zone centrale au-dessus du graphe (le **résolveur de conflits** s’ouvre dans un dialogue modal dédié), tandis que le **terminal PTY** s’ancre en bas de cette zone.
 
 ---

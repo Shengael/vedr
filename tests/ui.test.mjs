@@ -217,6 +217,31 @@ test("application UI talks to the real Rust session: open, investigate, search a
       assert.deepEqual(alignment.noRef, alignment.head, "message, metadata and SHA align on rows without refs");
     };
     await assertColumnAlignment();
+    const hover = await evaluate(`(() => {
+      const cell = document.querySelector('.ref-column[data-hint]:empty');
+      const row = cell.closest('.commit');
+      const {x, y, height} = row.getBoundingClientRect();
+      return {x: x + 340, y: y + height / 2, id: row.dataset.commit, name: cell.dataset.hint,
+        left: cell.getBoundingClientRect().right < document.querySelector('#commit-lanes').getBoundingClientRect().left};
+    })()`);
+    assert.ok(hover.left && hover.name);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: hover.x, y: hover.y });
+    await wait(`getComputedStyle(document.querySelector('[data-commit="${hover.id}"] .ref-column'), '::before').content.includes('${hover.name}')`, "hover reveals the first-parent branch");
+    const openMenu = async (selector) => evaluate(`(() => {
+      window.__vedrTestContextMenu = null;
+      document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
+      return window.__vedrTestContextMenu.groups.flat().map(item => item.action);
+    })()`);
+    const headActions = await openMenu(".ref-column .head");
+    assert.ok(headActions.includes("push") && headActions.includes("reword") && !headActions.includes("delete"));
+    assert.deepEqual(await openMenu(".commit:has(.ref-column .head) .message"), headActions);
+    const remoteActions = await openMenu('.ref-column [data-remote-branch="upstream/archive"]');
+    assert.ok(remoteActions.includes("merge") && remoteActions.includes("delete-remote") && !remoteActions.includes("push"));
+    const plainActions = await openMenu('[data-commit="' + hover.id + '"] .message');
+    assert.ok(plainActions.includes("tag") && !plainActions.includes("merge") && !plainActions.includes("pin"));
+    await evaluate("window.dispatchEvent(new CustomEvent('vedr:commit-menu', {detail:{...window.__vedrTestContextMenu, action:'branch'}}))");
+    assert.equal(await evaluate("document.querySelector('#create-branch-form [name=startPoint]').value"), hover.id);
+    await click("#create-branch-form [data-bo-close]");
     const remoteBadgeSymbols = await evaluate(`Array.from(
       document.querySelectorAll('.ref-column .remote[title^="upstream/archive"] svg use'),
       (use) => use.getAttribute('href'))`);
@@ -331,6 +356,7 @@ test("application UI talks to the real Rust session: open, investigate, search a
     await cdp("Emulation.setDeviceMetricsOverride", { width: 900, height: 650, deviceScaleFactor: 1, mobile: false });
     assert.ok(await evaluate("document.documentElement.scrollWidth === innerWidth"), "compact viewport");
     await assertColumnAlignment();
+    assert.ok(await evaluate("document.querySelector('.ref-column .head .ref-name').clientWidth > 35"), "compact badges leave room for the name");
     await capture("mvp-04-compact");
     const menuCancelled = await evaluate(`(() => {
       const row = [...document.querySelectorAll('[data-commit]')].find(x => x.textContent.includes('Ajuste la durée'));
@@ -646,6 +672,8 @@ test("application UI talks to the real Rust session: open, investigate, search a
     const clickDraftLine = () => evaluate("[...document.querySelectorAll('.diff-row.add')].find(row => row.textContent.includes(" +
       JSON.stringify('"brouillon"') + ")).querySelector(" + JSON.stringify(indexLine) + ").click()");
     await wait(text(indexBlock, "Indexer le bloc"), "a tracked text diff offers partial staging");
+    await click("[data-diff-mode=split]:enabled");
+    await wait("!!document.querySelector('.diff-mode-split .diff-split-cell .index-line')", "Split offers partial staging in WIP");
     await writeFile(stashPackage, worktreePackage);
     await click(indexBlock);
     await wait(text("#notice:not([hidden])", "Le diff a changé") + " && " + patchText(".diff-row.add", '"brouillon"'), "stale diff is rejected and refreshed");

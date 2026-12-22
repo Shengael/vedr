@@ -86,40 +86,48 @@ fn is_oid(id: &str) -> bool {
     matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+#[derive(serde::Deserialize)]
+pub struct MenuEntry {
+    label: String,
+    action: String,
+    #[serde(default)]
+    children: Vec<(String, String)>,
+}
+
 #[tauri::command]
 pub async fn commit_context_menu(
     window: WebviewWindow,
     session: u64,
     id: String,
-    can_compare: bool,
+    token: u64,
+    groups: Vec<Vec<MenuEntry>>,
 ) -> Result<(), String> {
     if !is_oid(&id) {
         return Err("Identifiant de commit invalide.".into());
     }
-
-    // AppKit runs the popup on the main thread. The IPC handler can wait in a
-    // blocking task while the menu tracks the mouse and keyboard.
     tauri::async_runtime::spawn_blocking(move || {
-        let open = MenuItemBuilder::with_id(
-            format!("{PREFIX}:open:{session}:{id}"),
-            "Afficher le commit",
-        )
-        .build(&window)?;
-        let compare = MenuItemBuilder::with_id(
-            format!("{PREFIX}:compare:{session}:{id}"),
-            "Comparer avec le commit sélectionné",
-        )
-        .enabled(can_compare)
-        .build(&window)?;
-        let copy =
-            MenuItemBuilder::with_id(format!("{PREFIX}:copy:{session}:{id}"), "Copier le SHA")
-                .build(&window)?;
-        let menu = MenuBuilder::new(&window)
-            .items(&[&open, &compare])
-            .separator()
-            .item(&copy)
-            .build()?;
-        window.popup_menu(&menu)
+        let item = |action: &str, label: &str| {
+            MenuItemBuilder::with_id(format!("{PREFIX}:{action}:{session}:{id}:{token}"), label)
+                .build(&window)
+        };
+        let mut menu = MenuBuilder::new(&window);
+        for (index, group) in groups.into_iter().filter(|g| !g.is_empty()).enumerate() {
+            if index > 0 {
+                menu = menu.separator();
+            }
+            for entry in group {
+                if entry.children.is_empty() {
+                    menu = menu.item(&item(&entry.action, &entry.label)?);
+                } else {
+                    let mut submenu = SubmenuBuilder::new(&window, entry.label);
+                    for (action, label) in entry.children {
+                        submenu = submenu.item(&item(&action, &label)?);
+                    }
+                    menu = menu.item(&submenu.build()?);
+                }
+            }
+        }
+        window.popup_menu(&menu.build()?)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -137,55 +145,47 @@ pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         }
         return;
     }
-    let Some((action, session, id)) = parse_menu_id(raw_id) else {
+    let Some((action, session, id, token)) = parse_menu_id(raw_id) else {
         return;
     };
-    let Some(window) = app.get_webview_window("main") else {
-        return;
-    };
-    let id = id.to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
-        let error = if action == "copy" {
-            copy_sha(&id).err()
-        } else {
-            None
-        };
+    if let Some(window) = app.get_webview_window("main") {
         let detail =
-            serde_json::json!({ "action": action, "id": id, "session": session, "error": error });
+            serde_json::json!({ "action": action, "id": id, "session": session, "token": token });
         let _ = window.eval(format!(
             "window.dispatchEvent(new CustomEvent('vedr:commit-menu',{{detail:{detail}}}))"
         ));
-    });
+    }
 }
 
-fn parse_menu_id(id: &str) -> Option<(&'static str, u64, &str)> {
-    let [prefix, action, session, commit] = id.split(':').collect::<Vec<_>>().try_into().ok()?;
-    if prefix != PREFIX || !is_oid(commit) {
+fn parse_menu_id(id: &str) -> Option<(&str, u64, &str, u64)> {
+    let [prefix, action, session, commit, token] =
+        id.split(':').collect::<Vec<_>>().try_into().ok()?;
+    if prefix != PREFIX
+        || !is_oid(commit)
+        || action.is_empty()
+        || !action.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
+    {
         return None;
     }
-    let action = match action {
-        "open" => "open",
-        "compare" => "compare",
-        "copy" => "copy",
-        _ => return None,
-    };
-    Some((action, session.parse().ok()?, commit))
+    // The frontend also checks the token and the actions offered for that target.
+    Some((action, session.parse().ok()?, commit, token.parse().ok()?))
 }
 
-fn copy_sha(sha: &str) -> Result<(), String> {
+#[tauri::command]
+pub async fn copy_to_clipboard(text: String) -> Result<(), String> {
     let mut child = Command::new("/usr/bin/pbcopy")
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|error| error.to_string())?;
     let mut input = child.stdin.take().ok_or("Presse-papiers indisponible.")?;
-    let written = input.write_all(sha.as_bytes());
+    let written = input.write_all(text.as_bytes());
     drop(input);
     let status = child.wait().map_err(|error| error.to_string())?;
     written.map_err(|error| error.to_string())?;
     if status.success() {
         Ok(())
     } else {
-        Err("Impossible de copier le SHA.".into())
+        Err("Copie impossible.".into())
     }
 }
 
@@ -197,11 +197,11 @@ mod tests {
     fn limits_actions_to_valid_commit_menu_ids() {
         let sha = "a".repeat(40);
         assert_eq!(
-            parse_menu_id(&format!("vedr-commit:compare:2:{sha}")),
-            Some(("compare", 2, sha.as_str()))
+            parse_menu_id(&format!("vedr-commit:compare:2:{sha}:9")),
+            Some(("compare", 2, sha.as_str(), 9))
         );
-        assert!(parse_menu_id(&format!("vedr-commit:delete:2:{sha}")).is_none());
-        assert!(parse_menu_id("vedr-commit:copy:2:HEAD").is_none());
+        assert!(parse_menu_id(&format!("vedr-commit:delete:2:{sha}:bad")).is_none());
+        assert!(parse_menu_id("vedr-commit:copy:2:HEAD:1").is_none());
         assert!(parse_menu_id(&format!("vedr-commit:open:0:{sha}:extra")).is_none());
         assert!(parse_menu_id("close").is_none());
     }

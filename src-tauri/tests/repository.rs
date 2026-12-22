@@ -2937,3 +2937,123 @@ fn pages_commits_in_date_order_without_hoisting_old_ancestors_above_newer_branch
     assert!(index_of(&dev_base) < index_of(&initial));
     assert!(index_of(&backdated_child) < index_of(&dev_base));
 }
+
+#[test]
+fn menu_tags_detached_checkout_and_patch_use_the_requested_commit() {
+    let source = fixture();
+    let root = source.path();
+    let initial = git(root, &["rev-parse", "HEAD"]);
+    fs::write(root.join("session.txt"), "ttl=42\n").unwrap();
+    git(root, &["commit", "-am", "second"]);
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let session = Session::default();
+    let mut id = session.open(root).unwrap().session;
+    for (name, message, kind) in [
+        ("simple", None, "commit"),
+        ("annotated", Some("Notes"), "tag"),
+    ] {
+        let request =
+            serde_json::json!({"action":"createTag","name":name,"message":message,"id":initial});
+        let result = network_request(&session, id, request.clone()).unwrap();
+        id = result["opened"]["session"].as_u64().unwrap();
+        assert_eq!(git(root, &["cat-file", "-t", name]), kind);
+        assert_eq!(
+            git(root, &["rev-parse", &format!("{name}^{{commit}}")]),
+            initial
+        );
+        assert!(network_request(&session, id, request).is_err());
+    }
+    let patch = network_request(
+        &session,
+        id,
+        serde_json::json!({"action":"commitPatch","id":head}),
+    )
+    .unwrap();
+    assert!(
+        network_request(
+            &session,
+            id,
+            serde_json::json!({"action":"checkoutCommit","id":"HEAD~1"})
+        )
+        .is_err()
+    );
+    let detached = network_request(
+        &session,
+        id,
+        serde_json::json!({"action":"checkoutCommit","id":initial}),
+    )
+    .unwrap();
+    assert!(detached["opened"]["repo"]["branch"].is_null());
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), initial);
+    assert_eq!(git(root, &["rev-parse", "main"]), head);
+    git(root, &["switch", "-c", "try-patch"]);
+    let id = session.open(root).unwrap().session;
+    network_request(
+        &session,
+        id,
+        serde_json::json!({"action":"applyPatch","patch":patch}),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("session.txt")).unwrap(),
+        "ttl=42\n"
+    );
+    assert!(git(root, &["diff", "--cached"]).is_empty());
+}
+
+#[test]
+fn remote_deletion_requires_the_confirmed_url_and_unchanged_tip() {
+    let source = fixture();
+    let root = source.path();
+    let bare = tempfile::tempdir().unwrap();
+    let url = bare.path().to_str().unwrap();
+    git(bare.path(), &["init", "--bare", "-b", "main"]);
+    git(root, &["remote", "add", "origin", url]);
+    git(
+        root,
+        &[
+            "push",
+            "origin",
+            "HEAD:refs/heads/topic",
+            "HEAD:refs/heads/keep",
+        ],
+    );
+    let tip = git(root, &["rev-parse", "HEAD"]);
+    let session = Session::default();
+    let id = session.open(root).unwrap().session;
+    let upstream = network_request(
+        &session,
+        id,
+        serde_json::json!({"action":"setUpstream","upstream":"origin/keep"}),
+    )
+    .unwrap();
+    assert_eq!(
+        git(root, &["rev-parse", "--abbrev-ref", "@{u}"]),
+        "origin/keep"
+    );
+    let id = upstream["opened"]["session"].as_u64().unwrap();
+    let delete = |url: &str| {
+        network_request(
+            &session,
+            id,
+            serde_json::json!({
+                "action":"deleteRemoteBranch","remote":"origin","branch":"topic","expected":tip,"url":url
+            }),
+        )
+    };
+    assert!(delete("/wrong").is_err());
+    git(root, &["commit", "--allow-empty", "-m", "remote update"]);
+    git(root, &["push", url, "HEAD:refs/heads/topic"]);
+    assert!(delete(url).is_err());
+    assert_eq!(
+        git(bare.path(), &["rev-parse", "topic"]),
+        git(root, &["rev-parse", "HEAD"])
+    );
+    git(bare.path(), &["update-ref", "refs/heads/topic", &tip]);
+    delete(url).unwrap();
+    assert_eq!(
+        git(bare.path(), &["for-each-ref", "--format=%(refname)"]),
+        "refs/heads/keep"
+    );
+    assert!(git(root, &["branch", "-r", "--list", "origin/topic"]).is_empty());
+}

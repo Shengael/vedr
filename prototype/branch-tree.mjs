@@ -74,3 +74,27 @@ export function groupCoLocatedRefs(labels) {
     return false;
   });
 }
+
+/**
+ * Follow first parents, never a lane number (lanes are reused after merges).
+ * Shared ancestors belong to the pinned line first, then the active branch.
+ * @param {import("./app-types.js").Commit[]} commits
+ * @param {import("./app-types.js").Repo} repo
+ * @param {import("./app-types.js").Ref | undefined} primary
+ * @param {Set<string> | null} spine
+ */
+export function branchHints(commits, repo, primary, spine) {
+  const parents = new Map(commits.map(({ id, parents }) => [id, parents[0]]));
+  /** @type {Map<string, import("./app-types.js").Ref>} */
+  const hints = new Map();
+  if (primary && spine) for (const id of spine) hints.set(id, primary);
+  const local = repo.refs.filter((ref) => ref.kind === "branch");
+  for (const ref of [primary, local.find((ref) => ref.name === repo.branch), ...local,
+    ...repo.refs.filter((ref) => ref.kind === "remote")]) {
+    if (!ref) continue;
+    for (let id = /** @type {string | undefined} */ (ref.target); id && parents.has(id) && !hints.has(id); id = parents.get(id)) {
+      hints.set(id, ref);
+    }
+  }
+  return hints;
+}

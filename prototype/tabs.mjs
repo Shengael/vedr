@@ -12,6 +12,7 @@ export function createTabManager({
   onOpenHub,
   onOpenLaunchpad,
   onPersist,
+  onError,
 }) {
   const bar = $("#tab-bar");
   const list = $("#tab-list");
@@ -137,7 +138,10 @@ export function createTabManager({
     await onOpenHub();
   }
 
+  let restoring = false;
+  let pending = Promise.resolve();
   function persist() {
+    if (restoring) return;
     const payload = {
       tabs: tabs.map((tab) => ({
         path: tab.path,
@@ -147,7 +151,31 @@ export function createTabManager({
       })),
       activeTab: activeTab()?.path || null,
     };
-    void onPersist(payload);
+    pending = pending.catch(() => {}).then(async () => { await onPersist(payload); });
+    void pending.catch(onError);
+  }
+
+  async function releaseTabs() {
+    const old = tabs.splice(0);
+    activeId = "hub";
+    render();
+    if (invoke) await Promise.all(old.map((tab) => invoke("close_repository", { session: tab.session })));
+  }
+
+  /** @param {import("./app-types.js").Opened[]} opened @param {import("./workspace-types.js").WorkspaceState | null} saved */
+  function restoreTabs(opened, saved) {
+    restoring = true;
+    try {
+      for (const repo of opened) {
+        const tab = addOrFocus(repo);
+        tab.pinned = saved?.openTabs.find((item) => item.path === tab.path)?.pinned ?? false;
+      }
+      const activePath = saved?.activeTab;
+      activeId = (activePath && findByPath(activePath)?.id) || "hub";
+      render();
+    } finally {
+      restoring = false;
+    }
   }
 
   function render() {
@@ -353,7 +381,7 @@ export function createTabManager({
     setWip,
     setActiveView,
     closeTab,
-    closeAllTabs,
+    closeAllTabs, releaseTabs, restoreTabs, flush: () => pending,
     render,
     handleShortcut,
   };

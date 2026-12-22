@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { edgePath, layoutGraph, patchRows, xFor } from "../prototype/git-graph.mjs";
-import { activeBranchFolders, branchGroups, groupCoLocatedRefs } from "../prototype/branch-tree.mjs";
+import { ancestry, commitMenu, tipBranch } from "../prototype/commit-menu.mjs";
+import { activeBranchFolders, branchGroups, branchHints, groupCoLocatedRefs } from "../prototype/branch-tree.mjs";
 
 const commit = (id, parents) => ({ id, parents });
 
@@ -96,4 +97,42 @@ test("groups matching local and remote labels only within a single commit", () =
   assert.deepEqual(labels[0].remotes, ["origin/feat/a"]);
   assert.deepEqual(labels.map(({ name }) => name), ["feat/a", "upstream/feat/b", "v1"]);
   assert.deepEqual(groupCoLocatedRefs([local])[0].remotes, []);
+});
+
+test("hover follows first parents, including a pinned line from an older page", () => {
+  const main = { kind: "branch", name: "main", target: "merge" };
+  const topic = { kind: "branch", name: "feature", target: "topic" };
+  const repo = { branch: "feature", refs: [topic, main, { kind: "tag", name: "v1", target: "old" }] };
+  const commits = [
+    commit("merge", ["old", "topic"]), commit("topic", ["work"]), commit("old", ["root"]),
+    commit("work", ["root"]), commit("root", []), commit("other", []),
+  ];
+  const hints = branchHints(commits, repo, main, null);
+  assert.equal(hints.get("old"), main);
+  assert.equal(hints.get("root"), main);
+  assert.equal(hints.get("work"), topic);
+  assert.equal(hints.has("other"), false);
+  assert.equal(branchHints(commits.slice(2), repo, main, new Set(["root"])).get("root"), main);
+});
+
+test("commit menu targets real tips and distinguishes active, remote, historical and detached commits", () => {
+  const main = { kind: "branch", name: "main", target: "head" };
+  const remote = { kind: "remote", name: "origin/topic", target: "tip" };
+  const repo = { branch: "main", head: "head", hasWorktree: true, refs: [main, remote] };
+  const commits = [commit("tip", ["head"]), commit("head", ["old"]), commit("old", [])];
+  const actions = (row, ref) => commitMenu(repo, row, ref, {
+    connected: true, ...ancestry(commits, repo.head, row.id),
+  }).groups.flat().flatMap((entry) => entry.children?.map(([key]) => key) ?? [entry.action]);
+  assert.equal(tipBranch([remote, main], "main"), main);
+  assert.equal(tipBranch([{ kind: "tag" }], "main"), undefined);
+  const ahead = actions(commits[0], remote);
+  assert.deepEqual(ahead.slice(0, 3), ["ff", "merge", "rebase"]);
+  assert.ok(ahead.includes("checkout") && ahead.includes("delete-remote") && !ahead.includes("rename"));
+  const head = actions(commits[1], main);
+  assert.ok(head.includes("push") && head.includes("drop") && !head.includes("delete"));
+  const old = actions(commits[2]);
+  assert.ok(old.includes("interactive") && old.includes("reset-hard") && !old.includes("solo"));
+  assert.equal(ancestry(commits, "tip", "head").canAdvance, false);
+  repo.branch = null;
+  assert.ok(!actions(commits[0], remote).includes("merge"));
 });

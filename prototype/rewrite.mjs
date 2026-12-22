@@ -245,8 +245,8 @@ export function createRewriteEditor({ $, esc, icon, state, git, busy, onStart, o
     }
   }
 
-  /** @param {string} id */
-  async function loadPlan(id) {
+  /** @param {string} id @param {"drop" | "reword"} [preset] */
+  async function loadPlan(id, preset) {
     if (!draft || !state.repo) return;
     if (id === state.repo.head) {
       draft.error = "Choisissez un commit antérieur à HEAD pour définir la plage.";
@@ -262,6 +262,7 @@ export function createRewriteEditor({ $, esc, icon, state, git, busy, onStart, o
       if (draft !== plan || request !== plan.request) return;
       /** @type {import("./rewrite-types.js").RewriteStep[]} */
       const steps = commits.map((commit) => ({ ...commit, kind: "pick", reword: commit.message, squash: "" }));
+      if (preset && steps.length === 1) steps[0].kind = preset;
       Object.assign(plan, {
         base: id,
         onto: id,
@@ -285,8 +286,8 @@ export function createRewriteEditor({ $, esc, icon, state, git, busy, onStart, o
     }
   }
 
-  /** @param {import("./rewrite-types.js").EditorKind} kind @param {string | null} presetBase */
-  function start(kind, presetBase = null) {
+  /** @param {import("./rewrite-types.js").EditorKind} kind @param {string | null} presetBase @param {"drop" | "reword"} [preset] */
+  function start(kind, presetBase = null, preset) {
     if (!state.repo) return;
     setMenu(false);
     onStart();
@@ -296,7 +297,7 @@ export function createRewriteEditor({ $, esc, icon, state, git, busy, onStart, o
     heading.focus();
     const initialBase = presetBase || (isRebaseLike && state.selected && state.selected !== "wip" && state.selected !== state.repo.head ? state.selected : null);
     if (isRebaseLike && initialBase) {
-      void loadPlan(initialBase);
+      void loadPlan(initialBase, preset);
     }
   }
 
@@ -480,6 +481,16 @@ export function createRewriteEditor({ $, esc, icon, state, git, busy, onStart, o
 
   return {
     refreshStatus, reset, selectCommit, updateControls,
+    get editing() { return Boolean(draft); },
+    /** @param {"cherry" | "interactive" | "drop" | "reword"} action @param {import("./rewrite-types.js").SelectedCommit} commit */
+    startFromCommit(action, commit) {
+      if (draft || busy() || unavailable()) return;
+      if (action === "cherry") {
+        start("cherry");
+        selectCommit(commit);
+      } else if (action === "interactive") start("rebase", commit.id);
+      else start("rebase", commit.parents[0], action);
+    },
     /** @param {string | null} baseId */
     startSquash: (baseId = null) => { start("squash", baseId); },
     /** @param {string} id */

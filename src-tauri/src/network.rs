@@ -143,7 +143,7 @@ fn remote_names(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn remote_url(root: &Path, remote: &str, push: bool) -> Option<String> {
+pub(crate) fn remote_url(root: &Path, remote: &str, push: bool) -> Option<String> {
     let mut args = vec!["remote", "get-url", "--all"];
     if push {
         let key = format!("remote.{remote}.mirror");
@@ -268,6 +268,8 @@ impl Transport {
             || stdout.contains("(fetch first)")
         {
             "La branche distante contient des commits absents de la branche locale."
+        } else if stdout.contains("(stale info)") {
+            "La branche distante a changé. Faites un fetch avant de réessayer."
         } else if error.contains("couldn't find remote ref") {
             "La branche distante demandée est introuvable."
         } else if error.contains("Authentication failed")
@@ -400,6 +402,48 @@ impl Repository {
             branch,
             has_upstream,
         })
+    }
+
+    pub(crate) fn delete_remote_branch(
+        &self,
+        remote: &str,
+        branch: &str,
+        url: &str,
+        expected: &str,
+    ) -> Result<String> {
+        let root = self.root();
+        let target = remote_ref(root, branch)?;
+        let expected = valid_id(expected)?;
+        let tracking = format!("refs/remotes/{remote}/{branch}");
+        if remote_url(root, remote, false).as_deref() != Some(url)
+            || tracking_ref(root, remote, &target).as_deref() != Some(&tracking)
+            || tracking_tip(root, Some(&tracking)).as_deref() != Some(expected)
+        {
+            return Err("Destination ou branche modifiée. Actualisez le dépôt.".into());
+        }
+        let transport = Transport::new(root, confirmed(root, remote, url, true)?)?;
+        transport.perform(
+            &[
+                "push",
+                "--porcelain",
+                "--no-follow-tags",
+                "--no-signed",
+                "--recurse-submodules=no",
+                &format!("--force-with-lease={target}:{expected}"),
+            ],
+            &[&format!(":{target}")],
+            "La suppression distante",
+        )?;
+        let mut message = format!("Branche distante « {remote}/{branch} » supprimée.");
+        if output(
+            root,
+            &["update-ref", "--no-deref", "-d", &tracking, expected],
+        )
+        .is_none()
+        {
+            message.push_str(" Faites un fetch pour actualiser le suivi.");
+        }
+        Ok(message)
     }
 
     pub(crate) fn push_branch(

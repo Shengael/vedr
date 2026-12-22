@@ -72,6 +72,7 @@ export interface TabControls extends Controls {
   onCloseTab: (removed: Tab, next: Tab | null) => Promise<void>;
   onOpenHub: Action;
   onOpenLaunchpad: Action;
+  onError: (error: unknown) => void;
   onPersist: (snapshot: TabSnapshot) => Promise<unknown>;
 }
 interface Navigation extends Controls {

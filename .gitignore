@@ -7,7 +7,6 @@ node_modules/
 .agents/
 .agents-state/
 .impeccable/
-graphify-out/
 src-tauri/gen/
 .env
 .env.*

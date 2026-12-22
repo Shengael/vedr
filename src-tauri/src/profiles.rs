@@ -217,6 +217,42 @@ pub enum ProfileRequest {
     },
 }
 
+impl ProfilesState {
+    fn active_state(&self) -> Self {
+        let mut state = self.clone();
+        state
+            .accounts
+            .retain(|a| a.profile_id.as_deref() == Some(&self.active_profile_id));
+        state
+    }
+
+    fn account_owner(&self, requested: Option<String>) -> Result<String, String> {
+        if requested
+            .as_ref()
+            .is_some_and(|id| id != &self.active_profile_id)
+        {
+            return Err("Le profil actif a changé. Relancez la connexion.".into());
+        }
+        Ok(self.active_profile_id.clone())
+    }
+
+    fn next_account_id(&self, provider: ForgeKind, oauth: bool) -> String {
+        let prefix = match provider {
+            ForgeKind::GitLab => "gitlab",
+            ForgeKind::GitHub => "github",
+        };
+        let suffix = if oauth { "-oauth" } else { "" };
+        let mut n = self.accounts.len() + 1;
+        loop {
+            let id = format!("{prefix}{suffix}-{n}");
+            if !self.accounts.iter().any(|a| a.id == id) {
+                return id;
+            }
+            n += 1;
+        }
+    }
+}
+
 pub struct ProfileManager {
     state: RwLock<ProfilesState>,
     oauth: OAuthManager,
@@ -239,6 +275,8 @@ impl ProfileManager {
             .and_then(|raw| serde_json::from_str::<ProfilesState>(&raw).ok())
             .unwrap_or_default();
         for acc in &mut state.accounts {
+            acc.profile_id
+                .get_or_insert_with(|| state.active_profile_id.clone());
             acc.has_token = KeychainStore::has_secret(&acc.keychain_key());
         }
         Self {
@@ -248,7 +286,10 @@ impl ProfileManager {
     }
 
     pub fn state(&self) -> ProfilesState {
-        self.state.read().map(|s| s.clone()).unwrap_or_default()
+        self.state
+            .read()
+            .map(|s| s.active_state())
+            .unwrap_or_default()
     }
 
     pub fn accounts(&self) -> Vec<ForgeAccount> {
@@ -303,9 +344,11 @@ impl ProfileManager {
                 if !state.profiles.iter().any(|p| p.id == id) {
                     return Err("Profil introuvable.".into());
                 }
-                state.active_profile_id = id;
-                self.persist(&state)?;
-                serde_json::to_value(state.clone())
+                let mut next = state.clone();
+                next.active_profile_id = id;
+                self.persist(&next)?;
+                *state = next;
+                serde_json::to_value(state.active_state())
             }
             ProfileRequest::SaveProfile { mut profile } => {
                 profile.name = profile.name.trim().to_owned();
@@ -330,19 +373,26 @@ impl ProfileManager {
                     state.profiles.push(profile);
                 }
                 self.persist(&state)?;
-                serde_json::to_value(state.clone())
+                serde_json::to_value(state.active_state())
             }
             ProfileRequest::DeleteProfile { id } => {
                 let mut state = self.state.write().map_err(|e| e.to_string())?;
                 if state.profiles.len() <= 1 {
                     return Err("Au moins un profil doit rester configuré.".into());
                 }
-                state.profiles.retain(|p| p.id != id);
                 if state.active_profile_id == id {
-                    state.active_profile_id = state.profiles[0].id.clone();
+                    return Err("Activez un autre profil avant de supprimer celui-ci.".into());
                 }
+                if state
+                    .accounts
+                    .iter()
+                    .any(|a| a.profile_id.as_deref() == Some(&id))
+                {
+                    return Err("Déconnectez les comptes du profil avant de le supprimer.".into());
+                }
+                state.profiles.retain(|p| p.id != id);
                 self.persist(&state)?;
-                serde_json::to_value(state.clone())
+                serde_json::to_value(state.active_state())
             }
             ProfileRequest::SaveForgeAccount {
                 id,
@@ -359,16 +409,17 @@ impl ProfileManager {
                     return Err("Nom du compte et URL de la forge requis.".into());
                 }
                 let mut state = self.state.write().map_err(|e| e.to_string())?;
-                let account_id = id.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
-                    format!(
-                        "{}-{}",
-                        match provider {
-                            ForgeKind::GitLab => "gitlab",
-                            ForgeKind::GitHub => "github",
-                        },
-                        state.accounts.len() + 1
-                    )
-                });
+                let profile_id = Some(state.account_owner(profile_id)?);
+                let account_id = id
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| state.next_account_id(provider, false));
+                if state
+                    .accounts
+                    .iter()
+                    .any(|a| a.id == account_id && a.profile_id != profile_id)
+                {
+                    return Err("Ce compte appartient à un autre profil.".into());
+                }
                 let key = format!("forge:{account_id}");
                 if let Some(tok) = token.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     KeychainStore::set_secret(&key, tok)?;
@@ -392,15 +443,22 @@ impl ProfileManager {
                     state.accounts.push(account);
                 }
                 self.persist(&state)?;
-                serde_json::to_value(state.clone())
+                serde_json::to_value(state.active_state())
             }
             ProfileRequest::DeleteForgeAccount { id } => {
                 let mut state = self.state.write().map_err(|e| e.to_string())?;
+                if !state
+                    .accounts
+                    .iter()
+                    .any(|a| a.id == id && a.profile_id.as_ref() == Some(&state.active_profile_id))
+                {
+                    return Err("Compte introuvable dans ce profil.".into());
+                }
                 let _ = KeychainStore::delete_secret(&format!("forge:{id}"));
                 let _ = KeychainStore::delete_secret(&format!("forge:{id}:refresh"));
                 state.accounts.retain(|a| a.id != id);
                 self.persist(&state)?;
-                serde_json::to_value(state.clone())
+                serde_json::to_value(state.active_state())
             }
             ProfileRequest::TestForgeAccount { id } => {
                 let account = self
@@ -426,6 +484,7 @@ impl ProfileManager {
                 client_id,
                 profile_id,
             } => {
+                let profile_id = Some(self.state().account_owner(profile_id)?);
                 let started = match provider {
                     ForgeKind::GitLab => self
                         .oauth
@@ -446,21 +505,14 @@ impl ProfileManager {
                 })),
                 OAuthJobStatus::Completed(done) => {
                     let mut state = self.state.write().map_err(|e| e.to_string())?;
-                    let account_id = format!(
-                        "{}-oauth-{}",
-                        match done.provider {
-                            ForgeKind::GitLab => "gitlab",
-                            ForgeKind::GitHub => "github",
-                        },
-                        state.accounts.len() + 1
-                    );
+                    let account_id = state.next_account_id(done.provider, true);
                     let mut account = ForgeAccount {
                         id: account_id.clone(),
                         name: done.name,
                         provider: done.provider,
                         base_url: done.base_url,
                         username: None,
-                        profile_id: done.profile_id,
+                        profile_id: Some(state.account_owner(done.profile_id)?),
                         has_token: true,
                         auth_mode: AuthMode::OAuth,
                         oauth_client_id: Some(done.client_id),
@@ -478,7 +530,7 @@ impl ProfileManager {
                     serde_json::to_value(serde_json::json!({
                         "status": "completed",
                         "account": account,
-                        "state": state.clone()
+                        "state": state.active_state()
                     }))
                 }
             },

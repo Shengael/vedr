@@ -7,5 +7,5 @@ interface Window {
 
 interface WindowEventMap {
   "vedr:app-menu": CustomEvent<{ action: string }>;
-  "vedr:commit-menu": CustomEvent<{ session: number; action: string; id: string; error?: string | null }>;
+  "vedr:commit-menu": CustomEvent<{ session: number; action: string; id: string; token: number }>;
 }

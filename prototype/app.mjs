@@ -1,6 +1,7 @@
+import { ancestry, commitMenu, remoteBranchName, tipBranch } from "./commit-menu.mjs";
 import { formText } from "./form-text.mjs";
 import { ROW_HEIGHT, edgePath, layoutGraph, shortId, xFor } from "./git-graph.mjs";
-import { activeBranchFolders, branchGroups, groupCoLocatedRefs } from "./branch-tree.mjs";
+import { activeBranchFolders, branchGroups, branchHints, groupCoLocatedRefs } from "./branch-tree.mjs";
 import { createNetworkDialog } from "./network.mjs";
 import { createRewriteEditor } from "./rewrite.mjs";
 import { createTabManager } from "./tabs.mjs";
@@ -180,6 +181,8 @@ const state = {
 let layout = { nodes: [], edges: [], width: 1 };
 /** @type {Commit[]} */
 let visible = [];
+/** @type {Map<string, Ref>} */
+let hints = new Map();
 let lastRows = "";
 let rowSource = "";
 let detailVersion = 0;
@@ -205,6 +208,22 @@ const compareButton = requiredElement("#compare-button", "button");
 const filterButton = requiredElement("#filter-button", "button");
 const filterOptions = requiredElement("#filter-options", "div");
 const notice = requiredElement("#notice", "div");
+let noticeTimer = 0;
+function dismissNotice() {
+  window.clearTimeout(noticeTimer);
+  notice.hidden = true;
+  notice.querySelectorAll("button:not(.icon-button)").forEach((button) => { button.remove(); });
+}
+function scheduleNotice() {
+  window.clearTimeout(noticeTimer);
+  if (!notice.hidden && !notice.matches(":hover, :focus-within")) {
+    noticeTimer = window.setTimeout(dismissNotice, notice.querySelector("[data-reveal]") ? 10000 : 4500);
+  }
+}
+notice.addEventListener("mouseenter", () => { window.clearTimeout(noticeTimer); });
+notice.addEventListener("mouseleave", scheduleNotice);
+notice.addEventListener("focusin", () => { window.clearTimeout(noticeTimer); });
+notice.addEventListener("focusout", () => { queueMicrotask(scheduleNotice); });
 const branchTree = requiredElement("#branch-tree", "div");
 const branchQuery = requiredElement("#branch-query", "input");
 const fetchButton = requiredElement("#fetch-repository", "button");
@@ -232,9 +251,33 @@ const rewrite = createRewriteEditor({
 
 const profiles = createProfilesController({
   $, esc, icon, invoke,
-  onProfileChanged: () => {
-    void repoHub.refresh(false);
-    window.dispatchEvent(new CustomEvent("vedr:profile-changed"));
+  beforeProfileChange: async () => {
+    if (repositoryBusy() || rewrite.editing) throw new Error("Terminez l’opération Git avant de changer de profil.");
+    await tabs.flush();
+  },
+  onProfileChanged: async () => {
+    const section = settingsCtrl.currentSection();
+    settingsCtrl.close(true);
+    state.opening = true;
+    try {
+      if (state.inspector) closeInspector(false);
+      state.session = null;
+      state.repo = null;
+      detailVersion++;
+      searchVersion++;
+      clearTimeout(searchTimer);
+      terminal.hide();
+      dismissNotice();
+      repoHub.reset();
+      await mrPr.refresh();
+      await tabs.releaseTabs();
+      window.dispatchEvent(new CustomEvent("vedr:profile-changed"));
+      await restoreProfileTabs();
+      if (section) await settingsCtrl.open(section.startsWith("repo-") && !tabs.activeTab() ? "profiles" : section);
+    } finally {
+      state.opening = false;
+      updateRepositoryControls();
+    }
   },
   onOpenSettings: (section) => { void settingsCtrl.open(section || "general"); },
   onOpenNewWorkspace: () => { repoHub.openNewWorkspaceDialog(); },
@@ -354,6 +397,7 @@ const tabs = createTabManager({
     window.dispatchEvent(new CustomEvent("vedr:open-launchpad"));
   },
   onPersist: (payload) => repoHub.saveTabs(payload),
+  onError: showMessage,
 });
 
 const repoHub = createRepoHub({
@@ -566,6 +610,7 @@ function showMessage(message) {
   notice.querySelectorAll("button:not(.icon-button)").forEach((button) => { button.remove(); });
   requiredElement("#notice span", "span").textContent = String(message);
   notice.hidden = false;
+  scheduleNotice();
 }
 
 /**
@@ -674,6 +719,38 @@ async function openRepositoryPath(path) {
   }
 }
 
+async function restoreProfileTabs() {
+  const saved = await repoHub.getState();
+  const opened = [];
+  if (saved) {
+    for (const [index, tab] of saved.openTabs.entries()) {
+      const status = $("#startup-status");
+      if (status) status.textContent = "Restauration des onglets · " + String(index + 1) + " sur " + String(saved.openTabs.length);
+      try {
+        const res = await openPathInvoke("open_repository_path", { path: tab.path });
+        if (res) opened.push(res);
+      } catch {
+        // Leave unavailable paths in the saved snapshot until the user edits the tab list.
+      }
+    }
+  }
+  tabs.restoreTabs(opened, saved);
+  const active = tabs.activeTab();
+  if (active) {
+    await loadRepository(active, { fromTab: true });
+    void repoHub.refresh(false);
+  } else {
+    requiredElement("#repository-actions", "div").hidden = true;
+    requiredElement("#branch-label", "span").hidden = true;
+    requiredElement("#repo-name", "span").textContent = "Ouvrir un dépôt";
+    requiredElement("#open-repository", "button").title = "Ouvrir un dépôt";
+    queryInput.value = "";
+    queryInput.disabled = true;
+    document.title = "Vedr — Historique Git";
+    repoHub.show();
+  }
+}
+
 async function openRepository(action = "choose_repository") {
   if (!invoke) {
     showMessage("Ouvrez Vedr.app pour choisir un dépôt local.");
@@ -701,31 +778,7 @@ async function openRepository(action = "choose_repository") {
     if (opened) {
       void loadRepository(opened);
     } else if (action === "startup_repository") {
-      const saved = await repoHub.getState();
-      if (saved?.openTabs.length) {
-        let activeOpened = null;
-        for (const [index, tab] of saved.openTabs.entries()) {
-          requiredElement("#startup-status", "span").textContent =
-            `Restauration des onglets · ${String(index + 1)} sur ${String(saved.openTabs.length)}`;
-          try {
-            const res = await openPathInvoke("open_repository_path", { path: tab.path });
-            if (res) {
-              tabs.addOrFocus(res);
-              if (tab.path === saved.activeTab || !activeOpened) activeOpened = res;
-            }
-          } catch {
-            // Skip unavailable repositories from previous session.
-          }
-        }
-        if (activeOpened) {
-          tabs.addOrFocus(activeOpened);
-          void loadRepository(activeOpened, { fromTab: true });
-        } else {
-          repoHub.show();
-        }
-      } else {
-        repoHub.show();
-      }
+      await restoreProfileTabs();
     }
   } catch (error) {
     showMessage(error);
@@ -1239,12 +1292,16 @@ function setBranchPanel(visible) {
 /**
  * @param {HTMLElement} element
  */
-async function checkoutBranch(element) {
+function checkoutBranch(element) {
   const branch = element.dataset.localBranch ?? element.dataset.remoteBranch;
-  const remote = element.hasAttribute("data-remote-branch");
+  return switchBranch(branch, element.hasAttribute("data-remote-branch"));
+}
+
+/** @param {string | undefined} branch @param {boolean} remote */
+async function switchBranch(branch, remote) {
   if (!invoke || !branch || !state.repo || repositoryBusy() || checkoutDialog.open || (!remote && branch === state.repo.branch)) return;
   const session = state.session;
-  const localName = remote ? branch.slice(branch.indexOf("/") + 1) : branch;
+  const localName = remote ? remoteBranchName(branch) : branch;
   const existingLocal = state.repo.refs.some((ref) => ref.kind === "branch" && ref.name === localName);
   let destination = branch;
   state.switching = true;
@@ -1312,9 +1369,10 @@ function rebuildGraph() {
   }
   const pinned = state.hasWip && headRow >= 0 && state.primary?.target === state.repo?.head ?
     WIP : state.primary?.target || visible[0]?.id;
+  hints = branchHints(state.commits, repo, state.solo ?? state.primary, state.solo ? null : state.spine);
   layout = layoutGraph(visible, pinned, state.spine);
   laneStep = Math.max(6, Math.min(17, 170 / Math.max(1, layout.width - 1)));
-  const width = Math.ceil(Math.max(($(".history-workspace")?.clientWidth ?? 0) < 800 ? 100 : 128, xFor(layout.width, laneStep) + 10));
+  const width = Math.ceil(Math.max(68, xFor(layout.width, laneStep) + 10));
   requiredElement("#graph", "section").style.setProperty("--graph-width", String(width) + "px");
   lanes.style.width = String(width) + "px";
   lastRows = "";
@@ -1329,7 +1387,7 @@ function rebuildGraph() {
 function rowButton(commit) {
   if (commit.id === WIP) {
     return '<li><button class="commit row-layout is-wip" data-commit="wip" data-label="WIP · Modifications locales">' +
-      '<span aria-hidden="true"></span><span class="row-refs ref-column"><span class="ref wip">WIP</span></span>' +
+      '<span class="row-refs ref-column"><span class="ref wip">WIP</span></span><span aria-hidden="true"></span>' +
       '<span class="commit-content"><span class="endpoint" hidden></span><span class="message">' +
       'Modifications locales</span></span><span class="meta col-author"></span><span class="meta col-date"></span>' +
       '<span class="meta hash col-sha"></span></button></li>';
@@ -1362,7 +1420,7 @@ function rowButton(commit) {
       (local ? (style === "head" ? " · Branche locale active" : " · Branche locale, double-clic pour s’y placer") :
       remote ? " · Référence distante, double-clic pour aligner la branche locale" : "") + trackingDescription(tracking) +
       (remotes.length ? "\nRéférences distantes : " + remotes.join(", ") : "")) +
-    '"><span class="ref-name">' + esc(name) + '</span>' +
+    '"><span class="ref-name">' + esc(remote ? remoteBranchName(name) : name) + '</span>' +
     refIndicators([glyph, local ? "local" : "", remotes.length ? "cloud" : ""], tracking) + '</span>').join("") + mrBadges +
     (hidden.length ? '<span class="ref extra-refs" title="' + esc(hidden.flatMap(({ name, remotes }) => [name, ...remotes]).join("\n")) + '">+' + String(hidden.length) + '</span>' : '');
   const title = [commit.subject || "(message vide)", commit.parents.length > 1 ? "Fusion" : "", ...labels.map((ref) => ref.name +
@@ -1372,7 +1430,7 @@ function rowButton(commit) {
   const avatar = state.showAvatars ? authorAvatarHtml(commit.author) : "";
   return '<li><button class="commit row-layout' + (state.query ? " is-match" : "") +
     (commit.parents.length > 1 ? " is-merge" : "") + '" data-commit="' + commit.id + '" data-label="' + esc(title) + '">' +
-    '<span aria-hidden="true"></span><span class="row-refs ref-column">' + refs + '</span><span class="commit-content">' +
+    '<span class="row-refs ref-column">' + refs + '</span><span aria-hidden="true"></span><span class="commit-content">' +
     '<span class="endpoint" hidden></span><span class="message" title="' + esc(commit.subject) + '">' +
     highlight(commit.subject || "(message vide)") + '</span></span><span class="meta col-author">' + avatar +
     highlight(commit.author) + '</span><span class="meta col-date">' + formatDate(commit.timestamp) + '</span><span class="meta hash col-sha" title="' +
@@ -1457,7 +1515,8 @@ function syncRows(start, end) {
   let next = bottom;
   // Keep mounted elements in place across selection and inspector resizing
   // so AppKit/WebKit can deliver a double-click to the same badge.
-  for (const commit of window.reverse()) {
+  for (let index = window.length - 1; index >= 0; index--) {
+    const commit = window[index];
     let row = mounted.get(commit.id);
     if (!row) {
       template.innerHTML = rowButton(commit);
@@ -1468,6 +1527,18 @@ function syncRows(start, end) {
     if (item.nextElementSibling !== next) list.insertBefore(item, next);
     next = item;
 
+    const node = layout.nodes[start + index];
+    row.style.setProperty("--row-lane", "var(--lane-" + node.color + ")");
+    row.style.setProperty("--node-x", String(xFor(node.lane, laneStep)) + "px");
+    const cell = $(".ref-column", row);
+    const hint = cell && !cell.querySelector("[data-local-branch], [data-remote-branch], .head") ? hints.get(commit.id) : null;
+    if (cell && hint) {
+      cell.dataset.hint = hint.name;
+      cell.title = "Historique de " + hint.name + " (premier parent)";
+    } else if (cell?.dataset.hint) {
+      delete cell.dataset.hint;
+      cell.removeAttribute("title");
+    }
     const selected = state.selected === commit.id;
     const end = state.range?.indexOf(commit.id) ?? -1;
     const marker = rewrite.marker(commit.id);
@@ -1475,7 +1546,7 @@ function syncRows(start, end) {
     row.classList.toggle("is-rewrite-marked", Boolean(marker));
     row.tabIndex = focusId === commit.id ? 0 : -1;
     row.setAttribute("aria-pressed", String(selected || Boolean(marker)));
-    row.setAttribute("aria-label", String(row.dataset.label) +
+    row.setAttribute("aria-label", String(row.dataset.label) + (hint ? ", historique de " + hint.name : "") +
       (marker ? ", " + marker.label : end === 0 ? ", origine A" : end === 1 ? ", cible B" : ""));
     const endpoint = $(".endpoint", row);
     if (!endpoint) continue;
@@ -1696,7 +1767,9 @@ function showReveal(id, reveal = () => revealCommit(id, true)) {
     await applyFilter("all");
     await reveal();
   })(); }, { once: true });
+  button.dataset.reveal = "";
   notice.insertBefore(button, notice.lastElementChild);
+  scheduleNotice();
   button.focus();
 }
 
@@ -1848,120 +1921,127 @@ async function selectCommit(id, shifted = false) {
   if (commit) await inspect(commit.parents[0] || null, id, commit);
 }
 
-const branchContextMenu = requiredElement("#branch-context-menu", "div");
-/** @type {{el: HTMLElement, ref: Ref, isLocal: boolean, name: string} | null} */
-let branchMenuTarget = null;
-
-function closeBranchContextMenu() {
-  if (branchContextMenu.hidden) return;
-  branchContextMenu.hidden = true;
-  branchMenuTarget = null;
-}
-
-/**
- * @param {MouseEvent} event
- * @param {HTMLElement} el
- */
-function openBranchContextMenu(event, el) {
-  if (!state.repo) return;
-  const isLocal = el.hasAttribute("data-local-branch");
-  const name = isLocal ? el.dataset.localBranch : el.dataset.remoteBranch;
-  if (!name) return;
-  const kind = isLocal ? "branch" : "remote";
-  const ref = state.repo.refs.find((item) => item.kind === kind && item.name === name);
-  if (!ref) return;
-  const isActive = isLocal && name === state.repo.branch;
-  const isSolo = graphKey(state.solo) === graphKey(ref);
-  const isPinned = state.preferences.pin === graphKey(ref);
-  const currentBranch = state.repo.branch;
-  branchMenuTarget = { el, ref, isLocal, name };
-
-  const items = [];
-  if (!isActive) {
-    items.push('<button type="button" role="menuitem" data-bm-action="checkout">' +
-      (isLocal ? 'Basculer sur « ' + esc(name) + ' »' : 'Checkout « ' + esc(name) + ' » en local') + '</button>');
-  }
-  if (isLocal) {
-    items.push('<button type="button" role="menuitem" data-bm-action="rename">Renommer…</button>');
-    if (!isActive && currentBranch) {
-      items.push('<button type="button" role="menuitem" data-bm-action="merge">Fusionner dans « ' + esc(currentBranch) + ' »</button>');
-      items.push('<button type="button" role="menuitem" data-bm-action="rebase">Rebaser « ' + esc(currentBranch) + ' » sur « ' + esc(name) + ' »</button>');
-    }
-  }
-  items.push('<button type="button" role="menuitem" data-bm-action="solo">' + (isSolo ? 'Quitter Solo' : 'Solo (filtrer le graphe)') + '</button>');
-  items.push('<button type="button" role="menuitem" data-bm-action="pin">' + (isPinned ? 'Désépingler' : 'Épingler dans le graphe') + '</button>');
-  if (isLocal) {
-    items.push('<hr>');
-    items.push('<button type="button" role="menuitem" class="is-danger" data-bm-action="delete"' +
-      (isActive ? ' disabled title="Impossible de supprimer la branche active"' : '') + '>' +
-      'Supprimer la branche…' + (isActive ? ' (active)' : '') + '</button>');
-  }
-
-  branchContextMenu.innerHTML = items.join("");
-  branchContextMenu.hidden = false;
-  const menuWidth = branchContextMenu.offsetWidth || 220;
-  const menuHeight = branchContextMenu.offsetHeight || 180;
-  const left = Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8));
-  const top = Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8));
-  branchContextMenu.style.left = String(left) + "px";
-  branchContextMenu.style.top = String(top) + "px";
-}
-
-branchContextMenu.addEventListener("click", (event) => { void (async () => {
-  const btn = closestElement(event.target, "[data-bm-action]");
-  if (!btn || !branchMenuTarget) return;
-  const { el, ref, name } = branchMenuTarget;
-  const action = btn.dataset.bmAction;
-  closeBranchContextMenu();
-  if (action === "checkout") {
-    void checkoutBranch(el);
-  } else if (action === "rename") {
-    openRenameBranchDialog(name);
-  } else if (action === "merge") {
-    await runBranchGitOp("mergeBranch", { source: name, mode: "default" });
-  } else if (action === "rebase") {
-    await runBranchGitOp("rebaseBranch", { onto: name });
-  } else if (action === "solo") {
-    if (graphKey(state.solo) === graphKey(ref)) await applyFilter("all");
-    else await applyFilter("solo", ref);
-  } else if (action === "pin") {
-    pinBranch(ref);
-  } else if (action === "delete") {
-    openDeleteBranchDialog(name);
-  }
-})(); });
+let menuToken = 0;
+/** @type {{token: number, commit: Commit, ref?: Ref, remote?: Ref, actions: Set<string>} | null} */
+let menuTarget = null;
 
 if (invoke) {
-  document.addEventListener("contextmenu", (event) => {
-    // Preserve the system's editing actions inside the search field.
+  document.addEventListener("contextmenu", handleAction(async (event) => {
     if (closestElement(event.target, "input, textarea, [contenteditable]")) return;
     event.preventDefault();
-    const branchEl = closestElement(event.target, "[data-local-branch], [data-remote-branch]");
-    if (branchEl && state.session !== null && !rewrite.choosing) {
-      openBranchContextMenu(event, branchEl);
-      return;
-    }
-    closeBranchContextMenu();
+    menuTarget = null;
+    const token = ++menuToken;
+    const { repo, session } = state;
+    if (!repo || session === null || repositoryBusy() || rewrite.editing) return;
+    const badge = closestElement(event.target, "[data-local-branch], [data-remote-branch]");
     const row = closestElement(event.target, "[data-commit]");
-    if (!row || state.session === null || rewrite.choosing) return;
-    const id = row.dataset.commit;
-    if (id === WIP) return;
+    const id = badge?.dataset.branchTip ?? row?.dataset.commit;
+    if (!id || id === WIP) return;
+    const refs = state.refsByCommit.get(id) ?? [];
+    const ref = badge ? refs.find((r) => r.kind === (badge.dataset.localBranch ? "branch" : "remote")
+      && r.name === (badge.dataset.localBranch ?? badge.dataset.remoteBranch)) : tipBranch(refs, repo.branch);
+    const commit = state.commits.find((c) => c.id === id) ?? await git("commit", { id });
+    if (session !== state.session || token !== menuToken) return;
     const anchor = state.choosing ? state.range?.[0] : state.selected;
-    invoke("commit_context_menu", {
-      session: state.session, id, canCompare: Boolean(anchor && anchor !== id),
-    }).catch(showMessage);
-  });
-  window.addEventListener("vedr:commit-menu", ({ detail }) => {
-    if (detail.session !== state.session) return;
-    if (detail.error) {
-      showMessage(detail.error);
-    } else if (detail.action === "copy") {
-      showMessage("SHA copié dans le presse-papiers.");
-    } else if (detail.action === "open" || detail.action === "compare") {
-      if (detail.action === "open") state.choosing = false;
-      void selectCommit(detail.id, detail.action === "compare");
+    const canCompare = Boolean(anchor && anchor !== id);
+    const { groups, remote } = commitMenu(repo, commit, ref, {
+      connected: Boolean(mrPr.getOverview()?.connected), canCompare, pinned: state.preferences.pin === graphKey(ref), solo: graphKey(state.solo) === graphKey(ref),
+      ...ancestry(state.commits, repo.head, id),
+    });
+    const actions = new Set(groups.flat().flatMap((entry) => entry.children?.map(([key]) => key) ?? [entry.action]));
+    menuTarget = { token, commit, ref, remote, actions };
+    await invoke("commit_context_menu", { session, id, token, groups, canCompare });
+  }));
+  window.addEventListener("vedr:commit-menu", handleAction(async ({ detail }) => {
+    const { action, session, id, token } = detail;
+    if (!menuTarget || menuTarget.token !== token || session !== state.session || menuTarget.commit.id !== id ||
+        !menuTarget.actions.has(action) || repositoryBusy() || rewrite.editing || !state.repo) return;
+    const { ref, remote, commit } = menuTarget;
+    menuTarget = null;
+    const { repo } = state;
+    const name = ref?.name;
+    if (action === "open" || action === "compare") {
+      if (!await revealCommit(id, false)) return;
+      if (action === "open") state.choosing = false;
+      await selectCommit(id, action === "compare");
+    } else if (action === "checkout" && ref) {
+      await switchBranch(ref.name, ref.kind === "remote");
+    } else if (action === "detach") {
+      await runBranchGitOp("checkoutCommit", { id });
+    } else if (action === "pull" || action === "push") {
+      network.open(action, $("#" + action + "-branch"));
+    } else if (action === "ff" || action === "merge") {
+      await runBranchGitOp("mergeBranch", { source: id, mode: action === "ff" ? "ff-only" : "default" });
+    } else if (action === "rebase") {
+      await runBranchGitOp("rebaseBranch", { onto: id });
+    } else if (action === "branch") {
+      openCreateBranchDialog(commit);
+    } else if (action === "worktree" || action === "worktree-branch") {
+      openAddWorktreeDialog(id, action === "worktree-branch" ? name : undefined);
+    } else if (action === "cherry" || action === "interactive" || action === "reword" || action === "drop") {
+      rewrite.startFromCommit(action, commit);
+    } else if (action.startsWith("reset-")) {
+      openResetDialog(id, action.slice(6));
+    } else if (action === "revert") {
+      await runBranchGitOp("revertCommit", { id });
+    } else if (action === "pr" && ref) {
+      const target = ref.kind === "remote" ? remoteBranchName(ref.name) : ref.name;
+      await mrPr.openCreateDialog(repo.branch, target === repo.branch ? null : target);
+    } else if (action === "rename" && name) {
+      openRenameBranchDialog(name);
+    } else if (action === "delete" && name) {
+      openDeleteBranchDialog(name);
+    } else if (action === "delete-remote" && remote) {
+      const options = await git("remoteOptions");
+      if (session !== state.session) return;
+      const server = options.remotes.find((r) => r.name === remote.name.split("/")[0]);
+      if (!server?.pushUrl || server.pushUrl !== server.fetchUrl) throw new Error("Vérifiez les adresses de fetch et de push du dépôt distant.");
+      openMenuForm("delete-remote", "Supprimer « " + remote.name + " » sur le serveur ?",
+        '<p class="dialog-hint">Cette suppression est irréversible sur ' + esc(server.pushUrl) + '.</p>' +
+        hiddenField("remote", server.name) + hiddenField("branch", remoteBranchName(remote.name)) +
+        hiddenField("url", server.pushUrl) + hiddenField("expected", remote.target), "Supprimer");
+    } else if (action === "solo" && ref) {
+      if (graphKey(state.solo) === graphKey(ref)) await applyFilter("all");
+      else await applyFilter("solo", ref);
+    } else if (action === "pin" && ref) {
+      pinBranch(ref);
+    } else if (action === "copy" || action === "copy-branch" || action === "patch") {
+      const text = action === "patch" ? await git("commitPatch", { id }) : action === "copy" ? id : name;
+      if (session !== state.session || !text) return;
+      await invoke("copy_to_clipboard", { text });
+      showMessage(action === "patch" ? "Patch copié." : action === "copy" ? "SHA copié." : "Nom de branche copié.");
+    } else if (action === "branch-link" && remote) {
+      await mrPr.copyForgeLink("branch", remoteBranchName(remote.name), remote.name.split("/")[0]);
+    } else if (action === "commit-link") {
+      await mrPr.copyForgeLink("commit", id, remote?.name.split("/")[0]);
+    } else if (action === "tag" || action === "annotate") {
+      openMenuForm("tag", "Créer un tag sur " + shortId(id), hiddenField("id", id) +
+        '<label>Nom du tag<input name="name" required autocomplete="off"></label>' +
+        (action === "annotate" ? '<label>Annotation<textarea name="message" rows="4" required></textarea></label>' : ""), "Créer");
+    } else if (action === "apply") {
+      openMenuForm("apply", "Appliquer un patch à la copie de travail",
+        '<label>Contenu du patch<textarea name="patch" rows="9" spellcheck="false" required></textarea></label>', "Appliquer");
+    } else if (action === "upstream" && ref) {
+      openMenuForm("upstream", "Suivi de « " + ref.name + " »", '<label>Branche distante<select name="upstream" required>' +
+        repo.refs.filter((r) => r.kind === "remote").map((r) =>
+          '<option' + (r.name === (ref.tracking?.upstream ?? "origin/" + ref.name) ? " selected" : "") + '>' + esc(r.name) + '</option>'
+        ).join("") + '</select></label>', "Définir le suivi");
     }
-  });
+  }));
+}
+
+/** @param {string} name @param {string} value */
+function hiddenField(name, value) {
+  return '<input type="hidden" name="' + name + '" value="' + esc(value) + '">';
+}
+
+/** @param {string} action @param {string} title @param {string} fields @param {string} submit */
+function openMenuForm(action, title, fields, submit) {
+  branchOpsDialog.innerHTML = '<form id="' + action + '-form"><h2>' + esc(title) + '</h2><div class="network-fields">' +
+    fields + '</div><div class="restore-actions"><button type="button" class="button" data-bo-close autofocus>Annuler</button>' +
+    '<button type="submit" class="button ' + (action === "delete-remote" ? "danger" : "compare-button") + '">' + submit + '</button></div></form>';
+  branchOpsDialog.showModal();
+  $('input:not([type="hidden"]), textarea, select', branchOpsDialog)?.focus();
 }
 
 /**
@@ -2681,7 +2761,7 @@ function renderDetail(forCentral = false) {
     }
     if (typeof detail !== "string" || !detail) return '<p class="inspect-note">Diff vide.</p>';
     const selectable = directWipOpen() && canUpdateIndexSelection(file, state.detail);
-    const mode = forCentral ? (selectable ? "inline" : state.diffMode) : "inline";
+    const mode = forCentral ? state.diffMode : "inline";
     const rendered = renderRichDiff({
       patchText: detail,
       filename: file.path,
@@ -2765,9 +2845,6 @@ function renderCentralDiff() {
   const searchSel = hadSearchFocus ? [activeSearchInput.selectionStart, activeSearchInput.selectionEnd] : null;
   const prevScroll = centralDiff.querySelector(".central-diff-body")?.scrollTop || 0;
 
-  const selectableWip = directWip && file != null && typeof state.detail === "string" && canUpdateIndexSelection(file, state.detail);
-  const effectiveDiffMode = selectableWip ? "inline" : state.diffMode;
-
   centralDiff.innerHTML =
     '<header class="central-diff-toolbar">' +
       '<button type="button" class="icon-button" data-central-action="close" title="Fermer le diff et revenir au graphe (Échap)" aria-label="Revenir au graphe">' + icon("close") + '</button>' +
@@ -2782,11 +2859,9 @@ function renderCentralDiff() {
       '</div>' +
       (state.tab === "Diff" && state.diffViewKind === "diff"
         ? '<div class="segmented" role="group" aria-label="Mode de diff">' +
-            '<button type="button" data-diff-mode="split" aria-pressed="' + String((effectiveDiffMode === "split")) + '"' +
-              (selectableWip ? ' disabled title="Mode Split indisponible pendant l’indexation par ligne/bloc (mode Inline actif)"' : '') +
-            '>Split</button>' +
-            '<button type="button" data-diff-mode="inline" aria-pressed="' + String((effectiveDiffMode === "inline")) + '">Inline</button>' +
-            '<button type="button" data-diff-mode="hunk" aria-pressed="' + String((effectiveDiffMode === "hunk")) + '">Hunk</button>' +
+            '<button type="button" data-diff-mode="split" aria-pressed="' + String(state.diffMode === "split") + '">Split</button>' +
+            '<button type="button" data-diff-mode="inline" aria-pressed="' + String((state.diffMode === "inline")) + '">Inline</button>' +
+            '<button type="button" data-diff-mode="hunk" aria-pressed="' + String((state.diffMode === "hunk")) + '">Hunk</button>' +
           '</div>'
         : '') +
       '<div class="segmented tabs" role="group" aria-label="Analyse fichier">' +
@@ -3027,10 +3102,7 @@ checkoutName.addEventListener("keydown", (event) => {
   event.preventDefault();
   checkoutCreate.click();
 });
-notice.lastElementChild?.addEventListener("click", () => {
-  notice.hidden = true;
-  notice.querySelectorAll("button:not(.icon-button)").forEach((button) => { button.remove(); });
-});
+notice.lastElementChild?.addEventListener("click", dismissNotice);
 compareButton.addEventListener("click", beginCompare);
 queryInput.addEventListener("input", () => {
   state.query = queryInput.value;
@@ -3095,7 +3167,6 @@ requiredElement("#leave-solo", "button").addEventListener("click", handleAction(
 document.addEventListener("click", (event) => {
   if (!closestElement(event.target, "#filter-button, #filter-options")) closeFilter();
   if (!closestElement(event.target, "#columns-button, #columns-options")) toggleColumns(false);
-  if (!closestElement(event.target, "#branch-context-menu")) closeBranchContextMenu();
 });
 
 scroller.addEventListener("scroll", () => {
@@ -3323,10 +3394,6 @@ document.addEventListener("keydown", (event) => {
       }
     }
   }
-  if (event.key === "Escape" && !branchContextMenu.hidden) {
-    closeBranchContextMenu();
-    return;
-  }
   if (event.key === "Escape" && settingsCtrl.isOpen()) {
     settingsCtrl.close();
     return;
@@ -3454,7 +3521,9 @@ async function refreshUndoStatus() {
  */
 async function runBranchGitOp(action, params) {
   try {
+    const session = state.session;
     const res = await git(action, params);
+    if (session !== state.session) return;
     if (res.opened) await loadRepository(res.opened);
     const result = res.result;
     if (result?.status === "conflict") {
@@ -3473,15 +3542,16 @@ async function runBranchGitOp(action, params) {
   }
 }
 
-function openCreateBranchDialog() {
+/** @param {Commit} [target] */
+function openCreateBranchDialog(target) {
   if (!state.repo) return;
-  const selectedCommit = state.selected && state.selected !== WIP
+  const selectedCommit = target ?? (state.selected && state.selected !== WIP
     ? state.commits.find((c) => c.id === state.selected)
-    : null;
-  const defaultStart =
+    : null);
+  const defaultStart = target?.id ?? (
     state.selected && state.selected !== WIP && state.selected !== state.repo.head
       ? shortId(state.selected)
-      : (state.repo.branch || shortId(state.repo.head) || "HEAD");
+      : (state.repo.branch || shortId(state.repo.head) || "HEAD"));
   const startHint = selectedCommit?.subject
     ? '<p class="network-hint">Commit : <code>' + shortId(selectedCommit.id) + "</code> · " + esc(selectedCommit.subject) + "</p>"
     : "";
@@ -3503,16 +3573,18 @@ function openCreateBranchDialog() {
   $('input[name="name"]', branchOpsDialog)?.focus();
 }
 
-function openAddWorktreeDialog() {
+/** @param {string} [id] @param {string} [branch] */
+function openAddWorktreeDialog(id, branch) {
   if (!state.repo) return;
   const baseDir = state.repo.path.split("/").slice(0, -1).join("/");
   branchOpsDialog.innerHTML =
     '<form id="add-worktree-form" novalidate>' +
       '<h2>Nouveau Worktree</h2>' +
+      (id && !branch ? hiddenField("startPoint", id) + '<p class="dialog-hint">Depuis le commit ' + shortId(id) + '</p>' : "") +
       '<div class="network-fields">' +
-        '<label>Branche<input name="branch" placeholder="hotfix/session" required autocomplete="off"></label>' +
+        '<label>Branche<input name="branch" value="' + esc(branch ?? "") + '"' + (branch ? " readonly" : "") + ' placeholder="hotfix/session" required autocomplete="off"></label>' +
         '<label>Chemin du dossier<input name="path" value="' + esc(baseDir + "/" + state.repo.name + "-wt") + '" required></label>' +
-        '<label class="network-checkbox"><input name="createNew" type="checkbox" checked> Créer une nouvelle branche</label>' +
+        (id ? (branch ? "" : hiddenField("createNew", "on")) : '<label class="network-checkbox"><input name="createNew" type="checkbox" checked> Créer une nouvelle branche</label>') +
       '</div>' +
       '<div class="restore-actions">' +
         '<button type="button" class="button" data-bo-close>Annuler</button>' +
@@ -3622,7 +3694,7 @@ async function removeWorktreePath(wtPath, force = false) {
 /**
  * @param {string} commitId
  */
-function openResetDialog(commitId) {
+function openResetDialog(commitId, mode = "mixed") {
   if (!state.repo) return;
   branchOpsDialog.innerHTML =
     '<form id="reset-branch-form" novalidate>' +
@@ -3637,6 +3709,7 @@ function openResetDialog(commitId) {
         '<button type="submit" class="button danger">Confirmer le reset</button>' +
       '</div>' +
     '</form>';
+  requiredElement("#reset-branch-form select", "select").value = mode;
   branchOpsDialog.showModal();
 }
 
@@ -3691,7 +3764,15 @@ branchOpsDialog.addEventListener("submit", handleAction(async (event) => {
   const formId = form.getAttribute("id");
   const fd = new FormData(form);
   branchOpsDialog.close();
-  if (formId === "create-branch-form") {
+  if (formId === "tag-form") {
+    await runBranchGitOp("createTag", { id: formText(fd, "id"), name: formText(fd, "name"), message: fd.get("message") });
+  } else if (formId === "apply-form") {
+    await runBranchGitOp("applyPatch", { patch: formText(fd, "patch") });
+  } else if (formId === "upstream-form") {
+    await runBranchGitOp("setUpstream", { upstream: formText(fd, "upstream") });
+  } else if (formId === "delete-remote-form") {
+    await runBranchGitOp("deleteRemoteBranch", Object.fromEntries(fd));
+  } else if (formId === "create-branch-form") {
     await runBranchGitOp("createBranch", {
       name: formText(fd, "name").trim(),
       startPoint: formText(fd, "startPoint").trim() || null,
@@ -3703,7 +3784,7 @@ branchOpsDialog.addEventListener("submit", handleAction(async (event) => {
         path: formText(fd, "path").trim(),
         branch: formText(fd, "branch").trim(),
         createNewBranch: fd.get("createNew") === "on",
-        startPoint: null,
+        startPoint: formText(fd, "startPoint") || null,
       });
       await refreshWorktreesList();
       if (wt.path) await openRepositoryPath(wt.path);
@@ -3747,10 +3828,10 @@ branchOpsDialog.addEventListener("submit", handleAction(async (event) => {
 
 $("#undo-op-btn")?.addEventListener("click", () => { runBranchGitOp("undoOp", {}).catch(showMessage); });
 $("#redo-op-btn")?.addEventListener("click", () => { runBranchGitOp("redoOp", {}).catch(showMessage); });
-$("#create-branch-btn")?.addEventListener("click", openCreateBranchDialog);
+$("#create-branch-btn")?.addEventListener("click", () => { openCreateBranchDialog(); });
 $("#terminal-toggle")?.addEventListener("click", () => { terminal.toggle().catch(showMessage); });
 $("#activity-logs-btn")?.addEventListener("click", () => { activity.openLogs().catch(showMessage); });
-$("#worktree-add-btn")?.addEventListener("click", openAddWorktreeDialog);
+$("#worktree-add-btn")?.addEventListener("click", () => { openAddWorktreeDialog(); });
 $("#worktree-prune-btn")?.addEventListener("click", handleAction(async () => {
   try {
     await git("worktreePrune");

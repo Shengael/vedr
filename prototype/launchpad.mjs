@@ -145,6 +145,7 @@ export function createLaunchpadController({
   async function refresh({ silent = false } = {}) {
     if (!invoke || loading) return;
     loading = true;
+    const profileId = getActiveProfileId?.();
     try {
       if (!silent) render();
       const data = await call("getFeed", {
@@ -154,7 +155,7 @@ export function createLaunchpadController({
         label: labelFilter || null,
         query: textFilter || null,
       });
-      if (data) {
+      if (data && profileId === getActiveProfileId?.()) {
         feed = data;
         const readyCount = data.groups.readyToMerge.length;
         if (badge) {
@@ -1011,6 +1012,10 @@ export function createLaunchpadController({
 
   window.addEventListener("vedr:open-launchpad", () => { void refresh(); });
   window.addEventListener("vedr:profile-changed", () => {
+    feed = null;
+    workspaceFilter = "all";
+    if (badge) badge.hidden = true;
+    updateNotificationUi(null);
     if (container && !container.hidden) void refresh();
   });
 

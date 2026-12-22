@@ -173,6 +173,7 @@ pub enum LaunchpadRequest {
     },
     BuildForgeUrl {
         repo_path: String,
+        remote: Option<String>,
         kind: String, // "commit" | "branch" | "tag" | "mr"
         target: String,
     },
@@ -330,6 +331,19 @@ impl LaunchpadManager {
             has_baseline: AtomicBool::new(false),
             in_app_notifications: Mutex::new(Vec::new()),
         }
+    }
+
+    pub(crate) fn reset_activity(&self) {
+        if let Ok(mut notifications) = self.in_app_notifications.lock() {
+            notifications.clear();
+        }
+        if let Ok(mut seen) = self.seen_mrs.lock() {
+            seen.clear();
+        }
+        if let Ok(mut ready) = self.last_ready.lock() {
+            ready.clear();
+        }
+        self.has_baseline.store(false, Ordering::SeqCst);
     }
 
     fn persist(&self) {
@@ -661,9 +675,15 @@ impl LaunchpadManager {
             )?),
             LaunchpadRequest::BuildForgeUrl {
                 repo_path,
+                remote,
                 kind,
                 target,
-            } => serde_json::to_value(build_forge_url(Path::new(&repo_path), &kind, &target)?),
+            } => serde_json::to_value(build_remote_url(
+                Path::new(&repo_path),
+                remote.as_deref().unwrap_or("origin"),
+                &kind,
+                &target,
+            )?),
         };
         value.map_err(|e| e.to_string())
     }
@@ -861,7 +881,9 @@ impl LaunchpadManager {
         let mut track_all = Vec::with_capacity(my_mrs.len() + watched_mrs.len());
         track_all.extend(my_mrs.iter().cloned());
         track_all.extend(watched_mrs.iter().cloned());
-        self.record_mr_activity(&track_all);
+        if profile_id.is_none_or(|id| id == profiles.state().active_profile_id) {
+            self.record_mr_activity(&track_all);
+        }
 
         // If a specific workspace is selected, scope MRs to projects belonging to that workspace
         if specific_ws.is_some() && !project_to_account.is_empty() {
@@ -1268,22 +1290,39 @@ pub fn branch_name_from_issue(number: u64, title: &str) -> String {
 }
 
 pub fn build_forge_url(repo_path: &Path, kind: &str, target: &str) -> Result<String, String> {
-    let remote = repo_origin_url(repo_path)
-        .ok_or("Aucun remote origin configuré pour construire un lien direct.")?;
-    let trimmed = remote.trim().trim_end_matches(".git");
-    let (base, is_gitlab) = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        (
-            trimmed.to_owned(),
-            trimmed.to_ascii_lowercase().contains("gitlab"),
-        )
-    } else if let Some((left, right)) = trimmed.split_once(':') {
+    build_remote_url(repo_path, "origin", kind, target)
+}
+
+fn build_remote_url(
+    repo_path: &Path,
+    remote: &str,
+    kind: &str,
+    target: &str,
+) -> Result<String, String> {
+    let invalid = "Adresse de forge indisponible pour ce dépôt distant.";
+    let remote = crate::network::remote_url(repo_path, remote, false).ok_or(invalid)?;
+    let trimmed = remote.trim_end_matches('/').trim_end_matches(".git");
+    let base = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_owned()
+    } else if trimmed.starts_with("ssh://") {
+        let ssh = url::Url::parse(trimmed).map_err(|_| invalid)?;
+        format!("https://{}{}", ssh.host_str().ok_or(invalid)?, ssh.path())
+    } else if let Some((left, right)) = trimmed
+        .split_once(':')
+        .filter(|(left, _)| !left.contains('/'))
+    {
         let host = left.rsplit_once('@').map(|(_, h)| h).unwrap_or(left);
-        (
-            format!("https://{host}/{}", right.trim_start_matches('/')),
-            host.to_ascii_lowercase().contains("gitlab"),
-        )
+        format!("https://{host}/{}", right.trim_start_matches('/'))
     } else {
-        return Err("URL de remote non reconnue pour lien direct.".into());
+        return Err(invalid.into());
+    };
+    let is_gitlab = base.to_ascii_lowercase().contains("gitlab");
+    let encoded;
+    let target = if matches!(kind, "branch" | "tag") {
+        encoded = target.replace('%', "%25").replace('#', "%23");
+        &encoded
+    } else {
+        target
     };
     let url = match (kind, is_gitlab) {
         ("commit", true) => format!("{base}/-/commit/{target}"),

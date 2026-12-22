@@ -319,7 +319,8 @@ export interface LaunchpadResponses {
 }
 
 export interface ProfilesControls extends ControllerUi {
-  onProfileChanged?: (profile: Profile | null) => void;
+  beforeProfileChange?: () => Promise<void>;
+  onProfileChanged?: () => Promise<void>;
   onOpenSettings?: (section: string) => void;
   onOpenNewWorkspace?: () => void;
   getRepoPath?: () => string | null;

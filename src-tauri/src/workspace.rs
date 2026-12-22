@@ -514,8 +514,52 @@ impl Drop for WriteGuard {
     }
 }
 
+// Keep the active state at the legacy JSON keys and never return inactive
+// profiles to the hub, the repository switcher or Launchpad.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceStore {
+    #[serde(flatten)]
+    current: PersistedWorkspaceState,
+    #[serde(default)]
+    active_profile: String,
+    #[serde(default)]
+    inactive_profiles: HashMap<String, PersistedWorkspaceState>,
+}
+
+impl WorkspaceStore {
+    fn select(&mut self, profile: &str) {
+        if self.active_profile == profile {
+            return;
+        }
+        if self.active_profile.is_empty() {
+            // Previously only workspaces carried an owner. Unassigned data
+            // stays with the profile active at the time of the upgrade.
+            self.current.workspaces.retain_mut(|ws| {
+                let owner = ws.profile_id.get_or_insert_with(|| profile.to_owned());
+                if owner == profile {
+                    return true;
+                }
+                self.inactive_profiles
+                    .entry(owner.clone())
+                    .or_default()
+                    .workspaces
+                    .push(ws.clone());
+                false
+            });
+        } else {
+            let next = self.inactive_profiles.remove(profile).unwrap_or_default();
+            self.inactive_profiles.insert(
+                self.active_profile.clone(),
+                std::mem::replace(&mut self.current, next),
+            );
+        }
+        self.active_profile = profile.to_owned();
+    }
+}
+
 pub struct WorkspaceManager {
-    state: RwLock<PersistedWorkspaceState>,
+    state: RwLock<WorkspaceStore>,
     updater: IndicatorUpdater,
     persist_enabled: bool,
 }
@@ -528,10 +572,17 @@ impl Default for WorkspaceManager {
 
 impl WorkspaceManager {
     pub fn load() -> Self {
-        let state = state_file_path()
+        Self::load_for_profile("")
+    }
+
+    pub(crate) fn load_for_profile(profile: &str) -> Self {
+        let mut state = state_file_path()
             .and_then(|path| fs::read_to_string(path).ok())
-            .and_then(|raw| serde_json::from_str::<PersistedWorkspaceState>(&raw).ok())
+            .and_then(|raw| serde_json::from_str::<WorkspaceStore>(&raw).ok())
             .unwrap_or_default();
+        if !profile.is_empty() {
+            state.select(profile);
+        }
         Self {
             state: RwLock::new(state),
             updater: IndicatorUpdater::default(),
@@ -541,7 +592,7 @@ impl WorkspaceManager {
 
     pub fn new_ephemeral(concurrency: usize) -> Self {
         Self {
-            state: RwLock::new(PersistedWorkspaceState::default()),
+            state: RwLock::new(WorkspaceStore::default()),
             updater: IndicatorUpdater::new(concurrency, 0),
             persist_enabled: false,
         }
@@ -552,10 +603,32 @@ impl WorkspaceManager {
     }
 
     pub fn state(&self) -> PersistedWorkspaceState {
-        self.state.read().map(|s| s.clone()).unwrap_or_default()
+        self.state
+            .read()
+            .map(|s| s.current.clone())
+            .unwrap_or_default()
     }
 
-    fn persist_locked(&self, state: &PersistedWorkspaceState) -> Result<(), String> {
+    pub(crate) fn select_profile(&self, id: &str) -> Result<(), String> {
+        let mut store = self.state.write().map_err(|e| e.to_string())?;
+        if store.active_profile != id {
+            if !store.active_profile.is_empty() {
+                self.persist_locked(&store)?;
+            }
+            store.select(id);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn forget_profile(&self, id: &str) -> Result<(), String> {
+        let mut store = self.state.write().map_err(|e| e.to_string())?;
+        if store.inactive_profiles.remove(id).is_some() {
+            self.persist_locked(&store)?;
+        }
+        Ok(())
+    }
+
+    fn persist_locked(&self, state: &WorkspaceStore) -> Result<(), String> {
         if !self.persist_enabled {
             return Ok(());
         }
@@ -574,12 +647,13 @@ impl WorkspaceManager {
             return;
         }
         let key = path.to_string_lossy().into_owned();
-        if let Ok(mut state) = self.state.write() {
+        if let Ok(mut store) = self.state.write() {
+            let state = &mut store.current;
             state.recents.retain(|item| item != &key);
             state.recents.insert(0, key.clone());
             state.recents.truncate(120);
             state.last_opened.insert(key, now_unix());
-            let _ = self.persist_locked(&state);
+            let _ = self.persist_locked(&store);
         }
     }
 
@@ -590,7 +664,8 @@ impl WorkspaceManager {
             .ok()
             .map(|p| p.to_string_lossy().into_owned());
         let matches = |candidate: &str| candidate == raw || canonical.as_deref() == Some(candidate);
-        if let Ok(mut state) = self.state.write() {
+        if let Ok(mut store) = self.state.write() {
+            let state = &mut store.current;
             let before = (
                 state.recents.len(),
                 state.favorites.len(),
@@ -612,7 +687,7 @@ impl WorkspaceManager {
                     state.active_tab.clone(),
                 )
             {
-                let _ = self.persist_locked(&state);
+                let _ = self.persist_locked(&store);
             }
         }
         self.updater.invalidate(path);
@@ -623,7 +698,8 @@ impl WorkspaceManager {
 
     pub fn prune_missing_paths(&self) {
         let mut removed = Vec::new();
-        if let Ok(mut state) = self.state.write() {
+        if let Ok(mut store) = self.state.write() {
+            let state = &mut store.current;
             let mut changed = false;
             state.recents.retain(|p| {
                 let keep = Path::new(p).is_dir();
@@ -658,7 +734,7 @@ impl WorkspaceManager {
                 changed = true;
             }
             if changed {
-                let _ = self.persist_locked(&state);
+                let _ = self.persist_locked(&store);
             }
         }
         for path in removed {
@@ -674,33 +750,37 @@ impl WorkspaceManager {
         let value = match request {
             WorkspaceRequest::GetState => serde_json::to_value(self.state()),
             WorkspaceRequest::SaveTabs { tabs, active_tab } => {
-                let mut state = self.state.write().map_err(|e| e.to_string())?;
+                let mut store = self.state.write().map_err(|e| e.to_string())?;
+                let state = &mut store.current;
                 state.open_tabs = tabs;
                 state.active_tab = active_tab;
-                self.persist_locked(&state)?;
-                serde_json::to_value(state.clone())
+                self.persist_locked(&store)?;
+                serde_json::to_value(&store.current)
             }
             WorkspaceRequest::SetShowWipSummary { enabled } => {
-                let mut state = self.state.write().map_err(|e| e.to_string())?;
+                let mut store = self.state.write().map_err(|e| e.to_string())?;
+                let state = &mut store.current;
                 state.show_wip_summary = enabled;
-                self.persist_locked(&state)?;
-                serde_json::to_value(state.clone())
+                self.persist_locked(&store)?;
+                serde_json::to_value(&store.current)
             }
             WorkspaceRequest::ToggleFavorite { path } => {
-                let mut state = self.state.write().map_err(|e| e.to_string())?;
+                let mut store = self.state.write().map_err(|e| e.to_string())?;
+                let state = &mut store.current;
                 if let Some(pos) = state.favorites.iter().position(|item| item == &path) {
                     state.favorites.remove(pos);
                 } else {
                     state.favorites.push(path);
                 }
-                self.persist_locked(&state)?;
-                serde_json::to_value(state.clone())
+                self.persist_locked(&store)?;
+                serde_json::to_value(&store.current)
             }
             WorkspaceRequest::RemoveRecent { path } => {
-                let mut state = self.state.write().map_err(|e| e.to_string())?;
+                let mut store = self.state.write().map_err(|e| e.to_string())?;
+                let state = &mut store.current;
                 state.recents.retain(|item| item != &path);
-                self.persist_locked(&state)?;
-                serde_json::to_value(state.clone())
+                self.persist_locked(&store)?;
+                serde_json::to_value(&store.current)
             }
             WorkspaceRequest::CreateWorkspace {
                 name,
@@ -717,7 +797,8 @@ impl WorkspaceManager {
                 {
                     return Err(format!("Le dossier workspace « {root} » est introuvable."));
                 }
-                let mut state = self.state.write().map_err(|e| e.to_string())?;
+                let mut store = self.state.write().map_err(|e| e.to_string())?;
+                let state = &mut store.current;
                 let id = format!(
                     "ws-{}-{}",
                     slug(clean),
@@ -731,11 +812,12 @@ impl WorkspaceManager {
                     profile_id,
                 };
                 state.workspaces.push(workspace.clone());
-                self.persist_locked(&state)?;
+                self.persist_locked(&store)?;
                 serde_json::to_value(workspace)
             }
             WorkspaceRequest::UpdateWorkspace { workspace } => {
-                let mut state = self.state.write().map_err(|e| e.to_string())?;
+                let mut store = self.state.write().map_err(|e| e.to_string())?;
+                let state = &mut store.current;
                 let Some(existing) = state
                     .workspaces
                     .iter_mut()
@@ -744,14 +826,15 @@ impl WorkspaceManager {
                     return Err("Workspace introuvable.".into());
                 };
                 *existing = workspace.clone();
-                self.persist_locked(&state)?;
+                self.persist_locked(&store)?;
                 serde_json::to_value(workspace)
             }
             WorkspaceRequest::DeleteWorkspace { id } => {
-                let mut state = self.state.write().map_err(|e| e.to_string())?;
+                let mut store = self.state.write().map_err(|e| e.to_string())?;
+                let state = &mut store.current;
                 state.workspaces.retain(|item| item.id != id);
-                self.persist_locked(&state)?;
-                serde_json::to_value(state.clone())
+                self.persist_locked(&store)?;
+                serde_json::to_value(&store.current)
             }
             WorkspaceRequest::ScanDirectory { root, max_depth } => {
                 let found = scan_directory_repos(
@@ -1436,4 +1519,47 @@ where
         .lock()
         .map(|mut guard| guard.drain(..).flatten().collect())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorkspaceStore;
+
+    #[test]
+    fn migrates_owned_workspaces_and_restores_each_profiles_tabs_after_restart() {
+        let mut store: WorkspaceStore = serde_json::from_value(serde_json::json!({
+            "workspaces": [
+                {"id": "old", "name": "Legacy"},
+                {"id": "other", "name": "Other", "profileId": "personal"}
+            ],
+            "openTabs": [{"path": "/work", "pinned": true}],
+            "activeTab": "/work",
+            "recents": ["/work"],
+            "favorites": ["/work"]
+        }))
+        .unwrap();
+        store.select("work");
+        assert_eq!(store.current.workspaces.len(), 1);
+        assert_eq!(
+            store.current.workspaces[0].profile_id.as_deref(),
+            Some("work")
+        );
+        store.select("personal");
+        assert_eq!(store.current.workspaces.len(), 1);
+        assert_eq!(store.current.workspaces[0].id, "other");
+        assert!(store.current.open_tabs.is_empty());
+        assert!(store.current.active_tab.is_none());
+        assert!(store.current.recents.is_empty());
+        assert!(store.current.favorites.is_empty());
+        store.current.recents.push("/personal".into());
+        let serialized = serde_json::to_string(&store).unwrap();
+        let mut restored: WorkspaceStore = serde_json::from_str(&serialized).unwrap();
+        restored.select("work");
+        assert!(restored.current.open_tabs[0].pinned);
+        assert_eq!(restored.current.active_tab.as_deref(), Some("/work"));
+        assert_eq!(restored.current.recents, ["/work"]);
+        assert_eq!(restored.current.favorites, ["/work"]);
+        restored.select("personal");
+        assert_eq!(restored.current.recents, ["/personal"]);
+    }
 }

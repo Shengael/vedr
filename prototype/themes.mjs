@@ -1,32 +1,39 @@
-/** @typedef {{ readonly id: string, readonly label: string }} Theme */
+export const families = [
+  ["vedr", "Vedr"], ["neutral", "Neutre"], ["chat", "Chat"], ["grove", "Bosquet"],
+  ["ocean", "Océan"], ["ember", "Braise"], ["iris", "Iris"],
+];
 
-/** @type {readonly Theme[]} */
-export const themes = Object.freeze([
-  { id: "vedr", label: "Vedr" },
-  { id: "neutral-dark", label: "Neutre sombre" },
-  { id: "neutral-light", label: "Neutre clair" },
-  { id: "chat-dark", label: "Chat sombre" },
-  { id: "chat-light", label: "Chat clair" },
-  { id: "grove-dark", label: "Bosquet sombre" },
-  { id: "grove-light", label: "Bosquet clair" },
-  { id: "ocean-dark", label: "Océan sombre" },
-  { id: "ocean-light", label: "Océan clair" },
-  { id: "ember-dark", label: "Braise sombre" },
-  { id: "ember-light", label: "Braise claire" },
-  { id: "iris-dark", label: "Iris sombre" },
-  { id: "iris-light", label: "Iris clair" },
-]);
+/** @param {string} family @param {string} mode */
+export function themeId(family, mode) {
+  return family === "vedr" && mode === "dark" ? "vedr" : family + "-" + mode;
+}
 
-/**
- * @param {unknown} id
- * @returns {string}
- */
+export const themes = Object.freeze(families.flatMap(([family, name]) =>
+  ["dark", "light"].map((mode) => ({ id: themeId(family, mode), label: name + (mode === "dark" ? " sombre" : " clair") }))));
+
+/** @param {unknown} id */
+export function themeChoice(id) {
+  const [family, mode] = typeof id === "string" ? id.split("-") : [];
+  if (families.some(([key]) => key === family) && ["light", "dark", "system"].includes(mode) && id === themeId(family, mode)) {
+    return { family, mode };
+  }
+  return { family: "vedr", mode: "dark" };
+}
+
+const system = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: light)") : null;
+let preference = "vedr";
+system?.addEventListener("change", () => {
+  if (preference.endsWith("-system")) applyTheme(preference);
+});
+
+/** @param {unknown} id */
 export function applyTheme(id) {
-  const theme = themes.find((entry) => entry.id === id)?.id ?? "vedr";
-  document.documentElement.dataset.theme = theme;
-  const scheme = theme.endsWith("-light") ? "light" : "dark";
+  const { family, mode } = themeChoice(id);
+  preference = themeId(family, mode);
+  const scheme = mode === "system" ? (system?.matches ? "light" : "dark") : mode;
+  document.documentElement.dataset.theme = themeId(family, scheme);
   if (typeof document.querySelector === "function") {
     document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", scheme);
   }
-  return theme;
+  return preference;
 }

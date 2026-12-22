@@ -632,40 +632,6 @@ body.is-native-mac .tab-bar {
 .settings-table tbody tr:last-child td { border-bottom: 0; }
 .settings-int-tabs { justify-self: start; }
 .settings-int-tabs button { min-height: 30px; padding: 0 11px; font-size: var(--type-control); }
-.theme-swatch-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 7px;
-  margin-top: 8px;
-  max-width: 520px;
-}
-.theme-swatch-card {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--text);
-  font-size: var(--type-caption);
-  text-align: left;
-}
-.theme-swatch-card:hover { background: var(--hover); border-color: var(--border-strong); }
-.theme-swatch-card.is-active {
-  border-color: var(--teal);
-  background: color-mix(in srgb, var(--teal) 14%, var(--panel));
-  font-weight: 600;
-}
-.theme-swatch-dots { display: inline-flex; gap: 3px; flex: none; }
-.theme-swatch-dots span {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
-}
-.theme-swatch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-control input[type="number"] { max-width: 110px; }
 .color-field-wrap { display: flex; align-items: center; gap: 6px; }
 .color-swatch-input {
@@ -691,6 +657,15 @@ body.is-native-mac .tab-bar {
   background: color-mix(in srgb, var(--teal) 12%, var(--panel));
   color: var(--text);
   font-size: var(--type-control);
+}
+/* Keep the preview cards still while the selected theme is being saved. */
+.settings-main:has(#theme-picker) .settings-feedback:not(.is-error) {
+  position: fixed;
+  z-index: 2;
+  right: 24px;
+  bottom: 44px;
+  margin: 0;
+  pointer-events: none;
 }
 .settings-feedback.is-error {
   border-color: color-mix(in srgb, var(--delete) 55%, var(--border));
@@ -1853,15 +1828,6 @@ html.is-compact .file-row { min-height: 24px; }
 .branch-leaf { flex: 1; min-width: 0; min-height: 29px; display: flex; align-items: center; gap: 7px; text-align: left; padding: 3px 9px 3px calc(18px + var(--depth, 1) * 10px); border: 0; background: transparent; }
 .branch-action { flex: 0 0 22px; width: 22px; height: 24px; }
 .branch-action[aria-pressed="true"] { color: var(--teal); background: var(--hover); }
-.branch-context-menu {
-  position: fixed;
-  z-index: 80;
-  right: auto;
-  top: auto;
-  min-width: 215px;
-  box-shadow: var(--shadow-context-menu);
-}
-.branch-context-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 @media (hover: hover) {
   .branch-row:not(:hover):not(:focus-within) .branch-action[aria-pressed="false"] {
     flex-basis: 0;
@@ -1896,7 +1862,9 @@ html.is-compact .file-row { min-height: 24px; }
 .graph-message { padding: 19px var(--inset); color: var(--muted); }
 .graph-pager { display: flex; align-items: center; gap: 9px; padding: 12px var(--inset); }
 .column-bar .graph-label, .commit .message, .file-heading strong, .history-item .history-message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.commit-lanes { overflow: hidden; }
+.graph-content, .column-bar { --graph-gap: 12px; }
+.graph-content .row-layout, .column-bar.row-layout { column-gap: var(--graph-gap); }
+.commit-lanes { overflow: hidden; left: calc(var(--inset) + var(--refs-width) + var(--graph-gap)); }
 .graph-content, .column-bar {
   --author-size: 103px;
   --date-size: 104px;
@@ -1908,7 +1876,7 @@ html.is-compact .file-row { min-height: 24px; }
   --date-min: var(--date-size);
   --sha-min: var(--sha-size);
   --metadata-width: var(--author-min) + var(--date-min) + var(--sha-min);
-  --row-grid: var(--graph-width, 172px) var(--refs-width) minmax(0, 1fr) var(--author-track) var(--date-track) var(--sha-track);
+  --row-grid: var(--refs-width) var(--graph-width, 172px) minmax(0, 1fr) var(--author-track) var(--date-track) var(--sha-track);
 }
 #graph[data-column-author="hide"] :is(.graph-content, .column-bar) { --author-track: ; --author-min: 0px; }
 #graph[data-column-date="hide"] :is(.graph-content, .column-bar) { --date-track: ; --date-min: 0px; }
@@ -1920,7 +1888,39 @@ html.is-compact .file-row { min-height: 24px; }
 .commit .ref-column .ref { flex: 0 1 auto; }
 .commit .ref-column .head { flex-shrink: 1; }
 .commit .ref-column .extra-refs { flex: none; }
-.commit .ref-column .remote { background: var(--panel); border-style: dashed; }
+.commit .ref-column :is([data-local-branch], [data-remote-branch]):not(.head) {
+  background: color-mix(in srgb, var(--row-lane) 18%, var(--panel));
+  border-color: color-mix(in srgb, var(--row-lane) 42%, var(--panel));
+  color: var(--text);
+}
+.commit .ref-column .remote { border-style: dashed; }
+.commit .ref-column .ref { height: 23px; }
+.commit .ref-column .ref-indicators { overflow: visible; }
+.commit:is(:hover, :focus-visible) .ref-column[data-hint]::before {
+  content: attr(data-hint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-caption);
+  color: var(--muted);
+  border-radius: var(--radius-badge);
+  background: color-mix(in srgb, var(--row-lane) 9%, var(--panel));
+  padding: 4px 7px;
+}
+.commit .ref-column:not(:empty)::after,
+.commit:is(:hover, :focus-visible) .ref-column[data-hint]::after,
+.commit .ref-column:not(:empty) + span,
+.commit:is(:hover, :focus-visible) .ref-column[data-hint] + span {
+  content: "";
+  height: 1px;
+  flex: 1 0 0;
+  background: var(--row-lane);
+  opacity: .4;
+}
+.commit .ref-column + span {
+  margin-left: calc(-1 * var(--graph-gap));
+  width: calc(var(--node-x) + var(--graph-gap));
+}
 .commit .ref-column :is([data-local-branch], [data-remote-branch]) { cursor: pointer; }
 .commit .ref-column :is([data-local-branch], [data-remote-branch]):hover { border-color: var(--muted); }
 .inspector-head .commit-title { min-width: 0; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1930,7 +1930,8 @@ html.is-compact .file-row { min-height: 24px; }
 .diff-header { padding: 4px 12px; font: 12px var(--mono); color: var(--muted); white-space: pre; }
 .has-index-selection .diff-hunk { display: flex; align-items: center; gap: 9px; padding: 3px 6px; white-space: pre; }
 .has-index-selection .diff-hunk .button { min-height: 23px; flex: none; padding-inline: 7px; font: 500 11px var(--sans); color: var(--text); }
-.has-index-selection .diff-row { grid-template-columns: 29px 39px 39px 21px minmax(max-content, 1fr); }
+.has-index-selection:not(.diff-mode-split) .diff-row { grid-template-columns: 29px 39px 39px 21px minmax(max-content, 1fr); }
+.has-index-selection.diff-mode-split .diff-row { grid-template-columns: 23px 34px 18px minmax(0, 1fr); }
 .has-index-selection .diff-row .line-no:first-of-type { grid-column: 2; }
 .index-line { display: grid; place-items: center; width: 23px; height: 23px; margin-inline: 3px; padding: 0; border: 0; border-radius: var(--radius-badge); background: transparent; color: var(--text); }
 .index-line:hover { background: var(--hover); }
@@ -1952,8 +1953,12 @@ html.is-compact .file-row { min-height: 24px; }
   .column-bar, .graph-content { --author-size: 89px; --sha-size: 70px; }
   #graph[data-column-date="auto"] :is(.graph-content, .column-bar) { --date-track: ; --date-min: 0px; }
   #graph[data-column-date="auto"] .col-date { display: none; }
+  .commit .ref-column .tracking-count { display: none; }
+  .commit .ref-column .ref-indicators { gap: 3px; }
 }
 @container history (max-width: 710px) {
+  .commit .ref-column .ref { padding-inline: 4px; gap: 3px; }
+  .commit .ref-column .ref-indicators .icon { width: 10px; height: 10px; }
   .column-bar, .graph-content { --refs-width: clamp(105px, 22cqw, 150px); --sha-size: 66px; --subject-min: 145px; }
   #graph[data-column-author="auto"] :is(.graph-content, .column-bar) { --author-track: ; --author-min: 0px; }
   #graph[data-column-author="auto"] .col-author { display: none; }

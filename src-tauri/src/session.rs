@@ -41,14 +41,16 @@ pub struct Session {
 
 impl Default for Session {
     fn default() -> Self {
+        let profiles = ProfileManager::load();
+        let workspace = WorkspaceManager::load_for_profile(&profiles.state().active_profile_id);
         Self {
             sessions: RwLock::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             repo_locks: Mutex::new(HashMap::new()),
             rewrites: Mutex::new(HashMap::new()),
             undo_log: Mutex::new(ExtendedUndoLog::default()),
-            workspace: WorkspaceManager::load(),
-            profiles: ProfileManager::load(),
+            workspace,
+            profiles,
             settings: SettingsManager::load(),
             terminals: TerminalManager::default(),
             launchpad: LaunchpadManager::load(),
@@ -154,6 +156,29 @@ pub enum Request {
     OpenBranchWorktree {
         branch: String,
         path: String,
+    },
+    CheckoutCommit {
+        id: String,
+    },
+    CreateTag {
+        id: String,
+        name: String,
+        message: Option<String>,
+    },
+    SetUpstream {
+        upstream: String,
+    },
+    DeleteRemoteBranch {
+        remote: String,
+        branch: String,
+        url: String,
+        expected: String,
+    },
+    CommitPatch {
+        id: String,
+    },
+    ApplyPatch {
+        patch: String,
     },
     RemoteOptions,
     PushBranch {
@@ -423,6 +448,27 @@ impl Session {
     }
 
     pub fn profile_request(&self, request: ProfileRequest) -> Result<Value, String> {
+        if let ProfileRequest::DeleteProfile { id } = request {
+            let result = self
+                .profiles
+                .handle(ProfileRequest::DeleteProfile { id: id.clone() })?;
+            self.workspace.forget_profile(&id)?;
+            return Ok(result);
+        }
+        if let ProfileRequest::SetActiveProfile { id } = &request {
+            let previous = self.profiles.state();
+            if !previous.profiles.iter().any(|p| p.id == *id) {
+                return Err("Profil introuvable.".into());
+            }
+            self.workspace.select_profile(id)?;
+            let result = self.profiles.handle(request);
+            if result.is_err() {
+                self.workspace.select_profile(&previous.active_profile_id)?;
+            } else if previous.active_profile_id != self.profiles.state().active_profile_id {
+                self.launchpad.reset_activity();
+            }
+            return result;
+        }
         self.profiles.handle(request)
     }
 
@@ -651,7 +697,7 @@ impl Session {
         })
     }
 
-    fn remote_change(
+    fn refreshed_change(
         &self,
         session: u64,
         change: impl FnOnce(&Repository) -> Result<String, String>,
@@ -755,13 +801,109 @@ impl Session {
             Request::OpenBranchWorktree { branch, path } => {
                 serde_json::to_value(self.open_branch_worktree(session, &branch, &path)?)
             }
+            Request::CheckoutCommit { id } => {
+                serde_json::to_value(self.refreshed_change(session, |repo| {
+                    let id = crate::valid_id(&id)?;
+                    crate::run(
+                        repo.root(),
+                        &[
+                            "switch",
+                            "--detach",
+                            "--no-overwrite-ignore",
+                            "--no-recurse-submodules",
+                            "--",
+                            id,
+                        ],
+                        &[],
+                    )?;
+                    Ok("HEAD détachée sur le commit sélectionné.".into())
+                })?)
+            }
+            Request::CreateTag { id, name, message } => {
+                serde_json::to_value(self.refreshed_change(session, |repo| {
+                    let id = crate::valid_id(&id)?;
+                    let name = name.trim();
+                    if name.is_empty() || name.starts_with('-') {
+                        return Err("Nom de tag invalide.".into());
+                    }
+                    if let Some(message) = message {
+                        if message.trim().is_empty() {
+                            return Err("Saisissez une annotation.".into());
+                        }
+                        crate::run(
+                            repo.root(),
+                            &["tag", "-a", "-F", "-", "--", name, id],
+                            message.as_bytes(),
+                        )?;
+                    } else {
+                        crate::run(repo.root(), &["tag", "--no-sign", "--", name, id], &[])?;
+                    }
+                    Ok(format!("Tag « {name} » créé."))
+                })?)
+            }
+            Request::SetUpstream { upstream } => {
+                serde_json::to_value(self.refreshed_change(session, |repo| {
+                    let (local, _) = repo.rewrite_head()?;
+                    if !repo
+                        .refs
+                        .iter()
+                        .any(|r| r.kind == "remote" && r.name == upstream)
+                    {
+                        return Err("Branche distante introuvable.".into());
+                    }
+                    crate::run(
+                        repo.root(),
+                        &[
+                            "branch",
+                            &format!("--set-upstream-to=refs/remotes/{upstream}"),
+                            "--",
+                            local
+                                .strip_prefix("refs/heads/")
+                                .ok_or("Branche locale invalide.")?,
+                        ],
+                        &[],
+                    )?;
+                    Ok(format!("Suivi de « {upstream} » configuré."))
+                })?)
+            }
+            Request::DeleteRemoteBranch {
+                remote,
+                branch,
+                url,
+                expected,
+            } => serde_json::to_value(self.refreshed_change(session, |repo| {
+                repo.delete_remote_branch(&remote, &branch, &url, &expected)
+            })?),
+            Request::CommitPatch { id } => {
+                let id = crate::valid_id(&id)?;
+                let bytes = crate::run(
+                    repo.root(),
+                    &["format-patch", "--stdout", "--binary", "-1", id, "--"],
+                    &[],
+                )?;
+                if bytes.is_empty() {
+                    return Err("Aucun patch pour ce commit.".into());
+                }
+                serde_json::to_value(String::from_utf8(bytes).map_err(|_| "Patch non UTF-8.")?)
+            }
+            Request::ApplyPatch { patch } => {
+                serde_json::to_value(self.refreshed_change(session, |repo| {
+                    repo.rewrite_head()?;
+                    crate::run(
+                        repo.root(),
+                        &["apply", "--whitespace=nowarn", "-"],
+                        patch.as_bytes(),
+                    )?;
+                    Ok("Patch appliqué à la copie de travail.".into())
+                })?)
+            }
             Request::RemoteOptions => serde_json::to_value(repo.remote_options()?),
             Request::PushBranch {
                 remote,
                 branch,
                 url,
                 set_upstream,
-            } => serde_json::to_value(self.remote_change(session, |repo| {
+            } => serde_json::to_value(self.refreshed_change(session, |repo| {
                 repo.push_branch(&remote, &branch, &url, set_upstream)
             })?),
             Request::PullBranch {
@@ -769,7 +911,7 @@ impl Session {
                 branch,
                 url,
             } => serde_json::to_value(
-                self.remote_change(session, |repo| repo.pull_branch(&remote, &branch, &url))?,
+                self.refreshed_change(session, |repo| repo.pull_branch(&remote, &branch, &url))?,
             ),
             Request::Page { offset, limit } => serde_json::to_value(repo.page(offset, limit)?),
             Request::SoloPage { offset, limit, tip } => {

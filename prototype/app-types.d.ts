@@ -166,6 +166,13 @@ export interface GitResults extends GitToolsResults {
   worktreeAdd: Worktree;
   worktreePrune: null;
   worktreeLock: null;
+  commit: Commit;
+  checkoutCommit: BranchOutcome;
+  createTag: BranchOutcome;
+  setUpstream: BranchOutcome;
+  deleteRemoteBranch: BranchOutcome;
+  commitPatch: string;
+  applyPatch: BranchOutcome;
   createBranch: BranchOutcome;
   deleteBranch: BranchOutcome;
   renameBranch: BranchOutcome;

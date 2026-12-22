@@ -208,6 +208,16 @@ fn oauth_gitlab_pkce_auto_refresh_and_github_device_flow() {
         4,
     );
 
+    mgr.handle(ProfileRequest::SetActiveProfile {
+        id: "shengael".into(),
+    })
+    .unwrap();
+    assert!(mgr.accounts().is_empty());
+    assert!(
+        mgr.handle(ProfileRequest::DeleteForgeAccount { id: acc.id.clone() })
+            .is_err()
+    );
+
     let gh_started = mgr
         .handle(ProfileRequest::StartOAuthLogin {
             name: "Shengael GitHub".into(),
@@ -237,4 +247,15 @@ fn oauth_gitlab_pkce_auto_refresh_and_github_device_flow() {
     assert_eq!(gh_done["account"]["username"], "Shengael");
     assert_eq!(gh_done["account"]["authMode"], "oauth");
     gh_server.join().unwrap();
+    assert_eq!(mgr.accounts().len(), 1);
+    assert_eq!(mgr.accounts()[0].provider, ForgeKind::GitHub);
+    let restored = ProfileManager::load();
+    assert_eq!(restored.accounts()[0].provider, ForgeKind::GitHub);
+    restored
+        .handle(ProfileRequest::SetActiveProfile {
+            id: "affluences".into(),
+        })
+        .unwrap();
+    assert_eq!(restored.accounts().len(), 1);
+    assert_eq!(restored.accounts()[0].id, acc.id);
 }

@@ -91,3 +91,12 @@ test("syntax token spans do not inherit diff-row gutter padding", async () => {
   assert.doesNotMatch(css, /\.diff-row\s+span\b/);
   assert.match(css, /\.diff-row\s*>\s*span\b/);
 });
+
+test("Split preserves patch indices for both sides, unpaired additions and hunk actions", () => {
+  const patchText = "@@ -1,2 +1,3 @@\n keep\n-old\n+new\n+extra\n@@ -8 +9 @@\n-last\n+next\n";
+  const { html } = renderRichDiff({ patchText, filename: "a.js", mode: "split", selectable: true });
+  assert.match(html, /diff-split-cell del/);
+  assert.deepEqual([...html.matchAll(/data-hunk="(\d)" data-line="(\d)"/g)].map((m) => m.slice(1)),
+    [["0","2"], ["0","3"], ["0","4"], ["1","6"], ["1","7"]]);
+  assert.match(html, /aria-label="Indexer le bloc 2"/);
+});

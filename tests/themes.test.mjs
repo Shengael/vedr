@@ -8,7 +8,7 @@ test("theme options select matching stylesheet palettes", async () => {
   const ids = themes.map(({ id }) => id);
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual(ids, [
-    "vedr",
+    "vedr", "vedr-light",
     ...["neutral", "chat", "grove", "ocean", "ember", "iris"].flatMap((family) => [
       family + "-dark",
       family + "-light",

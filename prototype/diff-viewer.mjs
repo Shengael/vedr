@@ -383,23 +383,59 @@ export function renderRichDiff({
     return html;
   };
 
-  if (mode === "split" && hasHunks && !selectable) {
+  /** @param {Extract<PatchRow, {kind: "hunk"}>} row */
+  function hunkRow(row) {
+    const idx = hunkCount++;
+    const action = selectable
+      ? '<button class="button" data-action="index-selection" data-hunk="' +
+        String(row.hunkIndex) +
+        '" aria-label="' +
+        verb +
+        " le bloc " +
+        (String(row.hunkIndex + 1)) +
+        '">' +
+        verb +
+        " le bloc</button>"
+      : "";
+    return (
+      '<div class="diff-hunk" data-hunk-anchor="' +
+      String(idx) +
+      '">' +
+      action +
+      "<span>" +
+      esc(row.code) +
+      "</span></div>"
+    );
+  }
+
+  /** @param {DiffLine | null} row */
+  function lineAction(row) {
+    if (!row || !selectable || row.lineIndex === undefined) return "";
+    const label =
+      verb +
+      " la ligne " +
+      (row.kind === "add" ? String(row.right) + " ajoutée" : String(row.left) + " supprimée");
+    return '<button class="index-line" data-action="index-selection" data-hunk="' +
+      String(row.hunkIndex) +
+      '" data-line="' +
+      String(row.lineIndex) +
+      '" title="' +
+      label +
+      '" aria-label="' +
+      label +
+      '"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8' +
+      (stagedArea ? "" : "M8 4v8") +
+      '"/></svg></button>';
+  }
+
+  if (mode === "split" && hasHunks) {
     const splitRows = buildSplitRows(shown);
     const body = splitRows
       .map((item) => {
         if (item.kind === "header") {
           return '<div class="diff-header">' + esc(item.code) + "</div>";
         }
-        if (item.kind === "hunk") {
-          const idx = hunkCount++;
-          return (
-            '<div class="diff-hunk" data-hunk-anchor="' +
-            String(idx) +
-            '"><span>' +
-            esc(item.code) +
-            "</span></div>"
-          );
-        }
+        if (item.kind === "hunk") return hunkRow(item);
         const left = item.left;
         const right = item.right;
         const leftCls = left ? (left.kind === "del" ? "del" : "context") : "hatch";
@@ -414,7 +450,7 @@ export function renderRichDiff({
           '<div class="diff-split-row">' +
           '<div class="diff-split-cell ' +
           leftCls +
-          ' diff-row"><span class="line-no">' +
+          ' diff-row">' + lineAction(left) + '<span class="line-no">' +
           (String(left ? left.left : "")) +
           '</span><span class="sign">' +
           (left?.kind === "del" ? "−" : "") +
@@ -423,7 +459,7 @@ export function renderRichDiff({
           "</code></div>" +
           '<div class="diff-split-cell ' +
           rightCls +
-          ' diff-row"><span class="line-no">' +
+          ' diff-row">' + lineAction(right) + '<span class="line-no">' +
           (String(right ? right.right : "")) +
           '</span><span class="sign">' +
           (right?.kind === "add" ? "+" : "") +
@@ -435,7 +471,7 @@ export function renderRichDiff({
       })
       .join("");
     return {
-      html: '<div class="diff-content diff-mode-split' + wrapClass + '">' + body + "</div>",
+      html: '<div class="diff-content diff-mode-split' + (selectable ? ' has-index-selection' : '') + wrapClass + '">' + body + "</div>",
       hunkCount,
       matchCount: totalMatches,
     };
@@ -449,48 +485,9 @@ export function renderRichDiff({
         if (isHunkMode) return "";
         return '<div class="diff-header">' + esc(row.code) + "</div>";
       }
-      if (row.kind === "hunk") {
-        const idx = hunkCount++;
-        const action = selectable
-          ? '<button class="button" data-action="index-selection" data-hunk="' +
-            String(row.hunkIndex) +
-            '" aria-label="' +
-            verb +
-            " le bloc " +
-            (String(row.hunkIndex + 1)) +
-            '">' +
-            verb +
-            " le bloc</button>"
-          : "";
-        return (
-          '<div class="diff-hunk" data-hunk-anchor="' +
-          String(idx) +
-          '">' +
-          action +
-          "<span>" +
-          esc(row.code) +
-          "</span></div>"
-        );
-      }
+      if (row.kind === "hunk") return hunkRow(row);
       if (isHunkMode && (row.kind === "same" || row.kind === "context")) return "";
-      const label =
-        verb +
-        " la ligne " +
-        (row.kind === "add" ? String(row.right) + " ajoutée" : String(row.left) + " supprimée");
-      const action =
-        selectable && row.lineIndex !== undefined
-          ? '<button class="index-line" data-action="index-selection" data-hunk="' +
-            String(row.hunkIndex) +
-            '" data-line="' +
-            String(row.lineIndex) +
-            '" title="' +
-            label +
-            '" aria-label="' +
-            label +
-            '"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8' +
-            (stagedArea ? "" : "M8 4v8") +
-            '"/></svg></button>'
-          : "";
+      const action = lineAction(row);
       return (
         '<div class="diff-row ' +
         row.kind +

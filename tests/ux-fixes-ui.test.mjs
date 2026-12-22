@@ -114,6 +114,7 @@ async function launch(temp, fixture, extraEnv = {}) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.addScriptToEvaluateOnNewDocument", {
     source: `window.__vedrChooseCalls = 0; window.__TAURI__ = { core: { invoke: async (command, args) => {
+      if (command === 'commit_context_menu') { window.__menu = args; return null; }
       if (command === 'choose_repository') window.__vedrChooseCalls++;
       const response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({command, ...args})});
       const result = await response.json();
@@ -280,16 +281,18 @@ test("UX fixes: Profile dropdown stays open, Workspace creation, Searchable Repo
     await browser.wait("!document.querySelector('#settings-view').hidden", "Settings view opens via gear icon");
 
     await browser.realClick('[data-settings-nav="ui"]');
-    await browser.wait("document.querySelector('#set-ui-theme')?.options.length === 13", "Every theme is selectable");
+    await browser.wait("document.querySelectorAll('#theme-picker [data-family]').length === 7", "Every theme is selectable");
+    await browser.realClick('[data-scheme="system"]');
+    await browser.cdp("Emulation.setEmulatedMedia", {features: [{name:"prefers-color-scheme",value:"light"}]});
+    await browser.wait("document.documentElement.dataset.theme === 'vedr-light'", "System theme follows light appearance");
+    await browser.cdp("Emulation.setEmulatedMedia", {features: [{name:"prefers-color-scheme",value:"dark"}]});
+    await browser.wait("document.documentElement.dataset.theme === 'vedr'", "System theme follows dark appearance");
     const preview = await browser.evaluate(`
       (() => {
-        const select = document.querySelector('#set-ui-theme');
-        select.focus();
-        for (const value of ['chat-dark', 'grove-light', 'ocean-light']) {
-          select.value = value;
-          select.dispatchEvent(new Event('change', { bubbles: true }));
+        for (const selector of ['[data-family=chat]', '[data-scheme=light]', '[data-family=grove]', '[data-family=ocean]']) {
+          document.querySelector(selector).click();
         }
-        return [document.documentElement.dataset.theme, getComputedStyle(document.documentElement).colorScheme, select === document.activeElement];
+        return [document.documentElement.dataset.theme, getComputedStyle(document.documentElement).colorScheme, document.activeElement?.dataset.family === 'ocean'];
       })()
     `);
     assert.deepEqual(preview, ["ocean-light", "light", true]);
@@ -339,10 +342,41 @@ test("UX fixes: Profile dropdown stays open, Workspace creation, Searchable Repo
     await browser.realClick("#settings-exit");
     await browser.wait("document.querySelector('#settings-view').hidden && !document.querySelector('#repository-view').hidden", "Exit Preferences returns to repo view");
 
+    const accounts = () => browser.evaluate("window.__TAURI__.core.invoke('profile_request', {request:{action:'getState'}}).then(s => s.accounts.map(a => a.id))");
+    const connected = await accounts();
+    assert.equal(connected.length, 2);
+    await browser.realClick("#profile-switcher-btn");
+    await browser.realClick('[data-select-profile="shengael"]');
+    await browser.wait("!document.body.inert && !document.querySelector('#repo-hub').hidden && document.querySelector('#profile-switcher-btn').textContent.includes('Shengael')", "Empty profile opens its own hub");
+    assert.equal(await browser.evaluate("document.querySelectorAll('.repo-tab-select, .hub-repo-row').length"), 0);
+    assert.deepEqual(await accounts(), []);
+    await browser.realClick("#profile-switcher-btn");
+    await browser.realClick('[data-select-profile="affluences"]');
+    await browser.wait("!document.body.inert && !document.querySelector('#repository-view').hidden && document.querySelector('#repo-name').textContent === 'sensors-service'", "Active repository restored");
+    assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.repo-tab-select')].map(b => b.dataset.tabSelect)"), ["tab:" + repoA, "tab:" + repoB]);
+    assert.deepEqual(await accounts(), connected);
+    await browser.wait("document.querySelector('#notice:not([hidden])')?.textContent.includes('Affluences')", "Profile change confirmation");
+    await delay(4700);
+    await browser.wait("document.querySelector('#notice').hidden", "Confirmation dismissed automatically");
+
     // Native macOS menu event opens Preferences!
     await browser.evaluate("window.dispatchEvent(new CustomEvent('vedr:app-menu', { detail: { action: 'settings' } }))");
     await browser.wait("!document.querySelector('#settings-view').hidden", "Native macOS menu event opens Preferences");
 
+    await browser.realClick('[data-settings-nav="integrations"]');
+    await browser.wait("!!document.querySelector('[data-int-provider=github-enterprise]')", "Integrations are loaded");
+    await browser.realClick('[data-int-provider="github-enterprise"]');
+    await browser.wait("!!document.querySelector('[data-int-test]')", "Original profile has a GitHub integration");
+    for (const [profile, count] of [["shengael", 0], ["affluences", 1]]) {
+      await browser.evaluate(`(() => {
+        const select = document.querySelector('#settings-profile-select');
+        select.value = '${profile}';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await browser.wait(`!document.body.inert && !document.querySelector('#settings-view').hidden &&
+        document.querySelector('#set-integration-form input[name=profileId]')?.value === '${profile}' &&
+        document.querySelectorAll('[data-int-test]').length === ${count}`, "Preferences follow " + profile);
+    }
     assert.equal(browser.events.length, 0, "Zero runtime exceptions");
   } finally {
     mockGitLab.close();
@@ -430,8 +464,8 @@ test("Bug fixes: branch indentation, branch delete, active worktree removal, swi
       const r = leaf.getBoundingClientRect();
       leaf.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 }));
     `);
-    await browser.wait("!document.querySelector('#branch-context-menu').hidden", "Branch context menu opens");
-    await browser.evaluate("document.querySelector('#branch-context-menu [data-bm-action=\"delete\"]').click()");
+    await browser.wait("window.__menu?.groups.flat().some(item => item.action === 'delete' && item.label.includes('feat/menu-del'))", "Native branch menu targets the clicked branch");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('vedr:commit-menu', {detail:{...window.__menu, action:'delete'}}))");
     await browser.wait("document.querySelector('#delete-branch-form') !== null", "Delete dialog opens from context menu");
     await browser.evaluate("document.querySelector('#delete-branch-form').requestSubmit()");
     await browser.wait("document.querySelector('[data-local-branch=\"feat/menu-del\"]') === null", "Merged branch deleted via context menu");

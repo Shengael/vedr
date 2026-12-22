@@ -8,6 +8,7 @@ export function createProfilesController({
   esc,
   icon,
   invoke,
+  beforeProfileChange,
   onProfileChanged,
   onOpenSettings,
   onOpenNewWorkspace,
@@ -119,14 +120,19 @@ export function createProfilesController({
   /** @param {string | undefined} id */
   async function switchProfile(id) {
     menuOpen = false;
-    const updated = await call("setActiveProfile", { id });
-    if (updated) {
+    renderSwitcher();
+    if (!id || id === state.activeProfileId || document.body.inert) return;
+    document.body.inert = true;
+    try {
+      await beforeProfileChange?.();
+      const updated = await call("setActiveProfile", { id });
+      if (!updated) return;
       state = updated;
+      await onProfileChanged?.();
+      onStatus?.("Profil actif : " + (activeProfile()?.name || id));
+    } finally {
+      document.body.inert = false;
       renderSwitcher();
-      onProfileChanged?.(activeProfile());
-      const repoPath = getRepoPath?.();
-      if (repoPath) await checkIdentityForRepo(repoPath);
-      onStatus?.("Profil actif : " + (activeProfile()?.name || id || ""));
     }
   }
 
@@ -308,7 +314,7 @@ export function createProfilesController({
         '<div class="pm-form-actions">' +
         '<button type="submit" class="button compare-button">Enregistrer le profil</button>' +
         '<button type="button" class="button" data-pm-preview-includeif>Aperçu règle includeIf</button>' +
-        (state.profiles.length > 1
+        (state.profiles.length > 1 && current.id !== state.activeProfileId
           ? '<button type="button" class="button danger" data-pm-delete-profile="' +
             esc(current.id) +
             '">Supprimer</button>'
@@ -354,20 +360,7 @@ export function createProfilesController({
         '<label>Provider<select name="provider"><option value="gitlab">GitLab (REST v4)</option><option value="github">GitHub (REST v3)</option></select></label>' +
         '<label>Nom du compte<input name="name" placeholder="Affluences GitLab" required></label>' +
         '<label>URL de l’instance<input name="baseUrl" value="https://gitlab.com" required></label>' +
-        '<label>Profil associé<select name="profileId">' +
-        state.profiles
-          .map(
-            (p) =>
-              '<option value="' +
-              esc(p.id) +
-              '"' +
-              (p.id === state.activeProfileId ? " selected" : "") +
-              ">" +
-              esc(p.name) +
-              "</option>"
-          )
-          .join("") +
-        "</select></label>" +
+        '<input type="hidden" name="profileId" value="' + esc(state.activeProfileId) + '">' +
         '<label style="grid-column:1/-1">Jeton d’accès personnel (stocké dans le Trousseau macOS)<input name="token" type="password" placeholder="glpat-... ou ghp_..." required autocomplete="off"></label>' +
         "</div>" +
         '<div class="pm-form-actions"><button type="submit" class="button compare-button">Enregistrer dans le Trousseau</button></div>' +
@@ -427,7 +420,7 @@ export function createProfilesController({
     const sel = event.target.closest("[data-select-profile]");
     if (sel instanceof HTMLElement) {
       event.stopPropagation();
-      void switchProfile(sel.dataset.selectProfile);
+      switchProfile(sel.dataset.selectProfile).catch((/** @type {unknown} */ error) => { onStatus?.(String(error)); });
       return;
     }
     const settingsBtn = event.target.closest("[data-open-settings]");
