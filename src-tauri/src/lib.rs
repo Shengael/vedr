@@ -667,26 +667,119 @@ impl Repository {
         })
     }
 
+    pub(crate) fn local_file(&self, key: &str) -> Result<PathBuf> {
+        if !self.has_worktree {
+            return Err("Ce dépôt ne contient pas de copie de travail.".into());
+        }
+        let rel = decode_path(key)?;
+        let mut path = self.root.clone();
+        for part in Path::new(&rel).iter() {
+            path.push(part);
+            if part.as_encoded_bytes().eq_ignore_ascii_case(b".git") || path.is_symlink() {
+                return Err("Ce chemin ne désigne pas un fichier de la copie de travail.".into());
+            }
+        }
+        if !path.is_file() {
+            return Err(format!(
+                "Fichier introuvable sur disque : {}",
+                path.display()
+            ));
+        }
+        Ok(path)
+    }
+
+    pub(crate) fn trash_file(&self, key: &str) -> Result<()> {
+        self.check_worktree_head()?;
+        let path = self.local_file(key)?;
+        let status = Command::new("/usr/bin/trash")
+            .arg(path)
+            .status()
+            .map_err(|e| format!("Corbeille macOS indisponible : {e}"))?;
+        if !status.success() {
+            return Err("Impossible de déplacer le fichier dans la corbeille.".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn external_diff(
+        &self,
+        from: Option<&str>,
+        to: Option<&str>,
+        key: &str,
+        old_key: Option<&str>,
+    ) -> Result<()> {
+        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let snapshot = |side: &str, rev: Option<&str>, key: &str| -> Result<PathBuf> {
+            let rel = decode_path(key)?;
+            let dir = temp.path().join(side);
+            std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+            let path = dir.join(
+                Path::new(&rel)
+                    .file_name()
+                    .ok_or("Nom de fichier invalide.")?,
+            );
+            let bytes = if let Some(rev) = rev {
+                let mut spec = OsString::from(format!("{}:", valid_id(rev)?));
+                spec.push(rel);
+                run_args(
+                    &self.root,
+                    [OsStr::new("cat-file"), OsStr::new("blob"), &spec],
+                    &[],
+                )?
+            } else {
+                Vec::new()
+            };
+            std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+            Ok(path)
+        };
+        let before = snapshot("avant", from, old_key.unwrap_or(key))?;
+        let after = snapshot("après", to, key)?;
+        if workspace::app_env() == workspace::AppEnv::Test {
+            return Ok(());
+        }
+        // Keep both snapshots alive until the comparison window closes.
+        let code =
+            Path::new("/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code");
+        let mut tool = if code.is_file() {
+            let mut cmd = Command::new(code);
+            cmd.args(["--wait", "--diff"]);
+            cmd
+        } else {
+            Command::new("/usr/bin/opendiff")
+        };
+        let output = tool
+            .arg(before)
+            .arg(after)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(
+                "Impossible d’ouvrir le diff externe. Vérifiez VS Code ou FileMerge (Xcode)."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn open_external_editor(
         &self,
         key: &str,
         line: Option<usize>,
         editor: Option<&str>,
     ) -> Result<()> {
-        if !self.has_worktree {
-            return Err("Ce dépôt ne contient pas de copie de travail.".into());
-        }
-        let rel = decode_path(key)?;
-        let full = self.root.join(&rel);
-        if !full.exists() {
-            return Err(format!(
-                "Fichier introuvable sur disque : {}",
-                full.display()
-            ));
+        let full = self.local_file(key)?;
+        if workspace::app_env() == workspace::AppEnv::Test {
+            return Ok(());
         }
         let chosen = editor.unwrap_or("system").trim();
         let line_no = line.unwrap_or(1).max(1);
         let status = match chosen {
+            "finder" => Command::new("/usr/bin/open").arg("-R").arg(&full).status(),
+            "textedit" => Command::new("/usr/bin/open").arg("-e").arg(&full).status(),
+            "vscode" | "code" if line.is_none() => Command::new("/usr/bin/open")
+                .args(["-a", "Visual Studio Code"])
+                .arg(&full)
+                .status(),
             "vscode" | "code" => Command::new("code")
                 .arg("-g")
                 .arg(format!("{}:{line_no}", full.display()))

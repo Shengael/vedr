@@ -94,6 +94,7 @@ export interface GraphPreferences {
 export type StashAction = 'createStash' | 'applyStash' | 'dropStash' | 'popStash';
 export type PendingChange = {session: number | null} & (
   | {kind: 'createCommit'; stash?: undefined}
+  | {kind: 'trashFile'; file: ChangedFile; stash?: undefined}
   | {kind: 'restoreCommitFile'; file: ChangedFile; commitId: string; stash?: undefined}
   | {kind: 'restore'; all: boolean; file?: ChangedFile; stash: Stash | null}
   | {kind: StashAction; stash: Stash | null; hasTracked: boolean}

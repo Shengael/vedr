@@ -127,3 +127,63 @@ fn commit_details_tree_files_diff_options_file_content_and_restore_from_commit()
         v1
     );
 }
+
+#[test]
+fn file_actions_validate_both_snapshots_and_exclude_links_and_git_metadata() {
+    use std::os::unix::fs::symlink;
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-b", "main"]);
+    git(root, &["config", "user.name", "Vedr"]);
+    git(root, &["config", "user.email", "test@example.invalid"]);
+    fs::write(root.join("old name"), "contents").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "initial"]);
+    let from = git(root, &["rev-parse", "HEAD"]);
+    git(root, &["mv", "old name", "new name"]);
+    git(root, &["commit", "-m", "rename"]);
+    let to = git(root, &["rev-parse", "HEAD"]);
+    let session = Session::default();
+    let id = session.open(root).unwrap().session;
+    let key = |name: &str| {
+        name.as_bytes().iter().fold(String::new(), |mut hex, byte| {
+            use std::fmt::Write;
+            write!(hex, "{byte:02x}").unwrap();
+            hex
+        })
+    };
+    let exists = |name| {
+        session
+            .request(id, Request::LocalFileExists { key: key(name) })
+            .unwrap()
+    };
+    symlink(root.join(".git"), root.join("alias")).unwrap();
+    symlink(root.join("new name"), root.join("link")).unwrap();
+    assert_eq!(exists("new name"), true);
+    for name in [
+        "old name",
+        ".git/config",
+        "alias/config",
+        "link",
+        "../outside",
+    ] {
+        assert_eq!(exists(name), false);
+    }
+    let diff = |old_key| {
+        session.request(
+            id,
+            Request::ExternalDiff {
+                from: Some(from.clone()),
+                to: Some(to.clone()),
+                key: key("new name"),
+                old_key,
+            },
+        )
+    };
+    assert!(diff(None).is_err());
+    diff(Some(key("old name"))).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("new name")).unwrap(),
+        "contents"
+    );
+}

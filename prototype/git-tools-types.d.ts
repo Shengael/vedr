@@ -67,6 +67,9 @@ export interface GitToolsResults {
   resolveConflictText: OperationState;
   resolveConflictSpecial: OperationState;
   operationControl: RemoteChange;
+  localFileExists: boolean;
+  trashFile: null;
+  externalDiff: null;
   openExternalEditor: null;
   remoteOptions: RemoteOptions;
   pushBranch: RemoteChange;

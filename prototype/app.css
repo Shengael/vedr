@@ -1197,6 +1197,7 @@ body:not([data-active-view="repo"]) .app-bar { display: none; }
   color: var(--muted);
   opacity: 0.8;
 }
+.file-item { min-height: 32px; padding-inline: 10px; gap: 6px; }
 .file-item .change-count.is-status-A,
 .file-item .change-count.is-status-\? { color: var(--success-text); }
 .file-item .change-count.is-status-M { color: var(--head-text); }
@@ -1696,8 +1697,7 @@ html.hide-line-numbers :is(.diff-split-num, .line-number, .file-view-num) {
 html.is-compact .hub-repo-open { padding-block: 4px; }
 html.is-compact .hub-fav { height: 28px; }
 html.is-compact .lp-card { padding: 7px 10px; }
-html.is-compact .branch-row { min-height: 24px; }
-html.is-compact .file-row { min-height: 24px; }
+html.is-compact :is(.branch-leaf, .branch-folder > summary, .file-item) { min-height: 24px; padding-block: 2px; }
 .lp-group-body { display: grid; }
 .lp-card {
   display: flex;
@@ -1801,11 +1801,12 @@ html.is-compact .file-row { min-height: 24px; }
 .depth-option { justify-content: space-between; }
 .depth-option select { background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-badge); font-size: var(--type-caption); padding: 2px 4px; }
 .column-options hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.graph-toolbar { min-height: 44px; padding: 6px 10px; gap: 10px; }
 .graph-heading { display: flex; align-items: center; gap: 7px; }
 .branch-panel { display: flex; flex-direction: column; min-height: 0; flex: 0 0 clamp(184px, 22vw, 251px); min-width: 0; background: var(--panel); border-right: 1px solid var(--border); }
-.branch-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 9px; padding: 12px 12px 6px; }
+.branch-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 9px; padding: 8px 10px 4px; }
 .branch-panel-head h2 { margin: 0; font-size: var(--type-interface); font-weight: 610; }
-.branch-search { display: flex; min-height: 32px; align-items: center; gap: 7px; padding-inline: 8px; margin: 2px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--canvas); color: var(--muted); }
+.branch-search { display: flex; min-height: 32px; align-items: center; gap: 7px; padding-inline: 8px; margin: 2px 10px 8px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--canvas); color: var(--muted); }
 .branch-search:focus-within { border-color: var(--muted); }
 .branch-search .icon { width: 14px; height: 14px; }
 .branch-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: var(--type-control); }
@@ -1816,7 +1817,7 @@ html.is-compact .file-row { min-height: 24px; }
 .branch-group > summary::-webkit-details-marker, .branch-folder > summary::-webkit-details-marker { display: none; }
 .branch-group > summary { color: var(--muted); font-size: var(--type-control); font-weight: 600; }
 .branch-group > summary .branch-count { margin-left: auto; }
-.branch-folder > summary { padding-left: calc(8px + var(--depth, 1) * 12px); }
+.branch-folder > summary { min-height: 26px; padding-left: calc(8px + var(--depth, 1) * 12px); }
 .branch-folder > summary, .branch-leaf { color: var(--text-subtle); font-size: var(--type-control); }
 .branch-group > summary:hover, .branch-folder > summary:hover, .branch-leaf:hover { background: var(--hover); }
 .branch-tree summary > .icon:first-child { width: 12px; height: 12px; transform: rotate(-90deg); }
@@ -1825,7 +1826,7 @@ html.is-compact .file-row { min-height: 24px; }
 .branch-folder > summary .icon:not(:first-child), .branch-leaf .icon { width: 13px; height: 13px; color: var(--muted); }
 .branch-row { display: flex; align-items: center; padding-right: 4px; }
 .branch-row:has(.branch-leaf[aria-current="true"]) { background: var(--selected); }
-.branch-leaf { flex: 1; min-width: 0; min-height: 29px; display: flex; align-items: center; gap: 7px; text-align: left; padding: 3px 9px 3px calc(18px + var(--depth, 1) * 10px); border: 0; background: transparent; }
+.branch-leaf { flex: 1; min-width: 0; min-height: 26px; display: flex; align-items: center; gap: 5px; text-align: left; padding: 2px 6px 2px calc(14px + var(--depth, 1) * 10px); border: 0; background: transparent; }
 .branch-action { flex: 0 0 22px; width: 22px; height: 24px; }
 .branch-action[aria-pressed="true"] { color: var(--teal); background: var(--hover); }
 @media (hover: hover) {
@@ -1856,13 +1857,13 @@ html.is-compact .file-row { min-height: 24px; }
 .ref-indicators .tracking-count:first-of-type { margin-left: 1px; }
 .branch-empty { color: var(--muted); padding: 8px 13px; margin: 0; font-size: var(--type-control); }
 .branch-tree[aria-busy="true"] { cursor: progress; }
-.column-bar, .graph-content { --refs-width: clamp(150px, 21cqw, 230px); min-width: max(100%, calc(var(--graph-width, 172px) + var(--refs-width) + var(--metadata-width) + var(--subject-min, 185px))); }
-.column-bar { padding-block: 8px; }
+.column-bar, .graph-content { --refs-width: clamp(132px, 16cqw, 164px); min-width: max(100%, calc(var(--graph-width, 172px) + var(--refs-width) + var(--metadata-width) + var(--subject-min, 185px))); }
+.column-bar { min-height: 26px; padding-block: 4px; }
 .commit-list .spacer { height: 0; }
 .graph-message { padding: 19px var(--inset); color: var(--muted); }
 .graph-pager { display: flex; align-items: center; gap: 9px; padding: 12px var(--inset); }
 .column-bar .graph-label, .commit .message, .file-heading strong, .history-item .history-message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.graph-content, .column-bar { --graph-gap: 12px; }
+.graph-content, .column-bar { --inset: 10px; --graph-gap: 8px; }
 .graph-content .row-layout, .column-bar.row-layout { column-gap: var(--graph-gap); }
 .commit-lanes { overflow: hidden; left: calc(var(--inset) + var(--refs-width) + var(--graph-gap)); }
 .graph-content, .column-bar {
@@ -1886,16 +1887,64 @@ html.is-compact .file-row { min-height: 24px; }
 #graph[data-column-sha="hide"] .col-sha { display: none; }
 .commit .ref-column { max-width: 100%; min-width: 0; }
 .commit .ref-column .ref { flex: 0 1 auto; }
-.commit .ref-column .head { flex-shrink: 1; }
-.commit .ref-column .extra-refs { flex: none; }
+.commit .ref-stack { display: flex; align-items: center; gap: 4px; min-width: 0; cursor: pointer; }
+.commit .ref-column .extra-refs {
+  flex: none;
+  color: var(--text);
+  background: color-mix(in srgb, var(--row-lane) 18%, var(--panel));
+  border-color: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.commit .ref-stack .tracking-count { display: none; }
+.commit-list li { position: relative; }
+.ref-list {
+  position: absolute;
+  z-index: 3;
+  left: var(--inset);
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-badge);
+  background: color-mix(in srgb, var(--row-lane) 12%, var(--panel));
+  box-shadow: var(--shadow-context-menu);
+}
+.ref-list.opens-up { top: auto; bottom: 0; flex-direction: column-reverse; }
+.ref-list:popover-open { position: fixed; inset: var(--ref-top) auto auto var(--ref-left); }
+.ref-list.opens-up:popover-open { top: auto; bottom: var(--ref-bottom); }
+.ref-list .ref {
+  flex: none;
+  height: auto;
+  min-height: var(--row-size);
+  padding: 4px 7px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  font-size: var(--type-control);
+}
+.ref-list .ref-name { white-space: normal; overflow-wrap: anywhere; }
+.ref-list .ref-indicators { margin-left: auto; padding-left: 8px; }
+.ref-list .head { color: var(--head-text); background: var(--head-surface); }
+.ref-list .tag .icon { color: var(--tag-text); }
+.ref-list .ref:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--row-lane) 26%, var(--panel));
+  outline-offset: -2px;
+}
 .commit .ref-column :is([data-local-branch], [data-remote-branch]):not(.head) {
   background: color-mix(in srgb, var(--row-lane) 18%, var(--panel));
   border-color: color-mix(in srgb, var(--row-lane) 42%, var(--panel));
   color: var(--text);
 }
 .commit .ref-column .remote { border-style: dashed; }
-.commit .ref-column .ref { height: 23px; }
-.commit .ref-column .ref-indicators { overflow: visible; }
+.commit .ref-column .ref { height: 22px; gap: 4px; padding-inline: 5px; }
+.commit .ref-column .ref-indicators { overflow: visible; gap: 3px; }
 .commit:is(:hover, :focus-visible) .ref-column[data-hint]::before {
   content: attr(data-hint);
   overflow: hidden;
@@ -1921,7 +1970,7 @@ html.is-compact .file-row { min-height: 24px; }
   margin-left: calc(-1 * var(--graph-gap));
   width: calc(var(--node-x) + var(--graph-gap));
 }
-.commit .ref-column :is([data-local-branch], [data-remote-branch]) { cursor: pointer; }
+.commit .ref-column :is([data-local-branch], [data-remote-branch], [data-tag]) { cursor: pointer; }
 .commit .ref-column :is([data-local-branch], [data-remote-branch]):hover { border-color: var(--muted); }
 .inspector-head .commit-title { min-width: 0; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inspector-head .file-summary { flex: none; }
@@ -1954,12 +2003,12 @@ html.is-compact .file-row { min-height: 24px; }
   #graph[data-column-date="auto"] :is(.graph-content, .column-bar) { --date-track: ; --date-min: 0px; }
   #graph[data-column-date="auto"] .col-date { display: none; }
   .commit .ref-column .tracking-count { display: none; }
-  .commit .ref-column .ref-indicators { gap: 3px; }
 }
 @container history (max-width: 710px) {
   .commit .ref-column .ref { padding-inline: 4px; gap: 3px; }
   .commit .ref-column .ref-indicators .icon { width: 10px; height: 10px; }
-  .column-bar, .graph-content { --refs-width: clamp(105px, 22cqw, 150px); --sha-size: 66px; --subject-min: 145px; }
+  .commit .ref-stack .ref-indicators .icon:not(:first-child) { display: none; }
+  .column-bar, .graph-content { --refs-width: clamp(105px, 22cqw, 132px); --sha-size: 66px; --subject-min: 145px; }
   #graph[data-column-author="auto"] :is(.graph-content, .column-bar) { --author-track: ; --author-min: 0px; }
   #graph[data-column-author="auto"] .col-author { display: none; }
   .graph-toolbar { min-height: 52px; }

@@ -2,7 +2,7 @@
 /** @typedef {{row: number, startLane: number, endLane: number, merge: boolean, color: string}} PendingEdge */
 /** @typedef {PendingEdge & {end: number, continuation?: boolean}} GraphEdge */
 
-export const ROW_HEIGHT = 35;
+export const ROW_HEIGHT = 28;
 const LANE_COLORS = ["main", "fix", "refresh", "perf", "docs"];
 
 /** @param {string | null | undefined} id */
@@ -98,7 +98,7 @@ export function edgePath(edge, step = 17) {
   const targetX = xFor(edge.endLane, step);
   const y = edge.row * ROW_HEIGHT + ROW_HEIGHT / 2;
   const targetY = edge.end * ROW_HEIGHT + ROW_HEIGHT / 2;
-  const bend = Math.min(targetY - y, 34);
+  const bend = Math.min(targetY - y, ROW_HEIGHT);
   if (x === targetX) return `M${String(x)} ${String(y)}V${String(targetY)}`;
   if (edge.merge) {
     const mid = y + bend / 2;

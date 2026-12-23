@@ -1,4 +1,4 @@
-import { ancestry, commitMenu, remoteBranchName, tipBranch } from "./commit-menu.mjs";
+import { ancestry, commitMenu, fileMenu, remoteBranchName, tipBranch } from "./commit-menu.mjs";
 import { formText } from "./form-text.mjs";
 import { ROW_HEIGHT, edgePath, layoutGraph, shortId, xFor } from "./git-graph.mjs";
 import { activeBranchFolders, branchGroups, branchHints, groupCoLocatedRefs } from "./branch-tree.mjs";
@@ -199,6 +199,7 @@ let laneStep = 17;
 
 const scroller = requiredElement("#graph-scroll", "div");
 const list = requiredElement("#commit-list", "ol");
+list.style.setProperty("--row-size", String(ROW_HEIGHT) + "px");
 const lanes = requiredElement("#commit-lanes", "svg");
 const inspector = requiredElement("#inspector", "section");
 const centralDiff = requiredElement("#central-diff-view", "section");
@@ -864,6 +865,7 @@ function loadRepository({ session, repo }, { keepRewrite = true, fromTab = false
   scroller.scrollTop = 0;
   renderBranchTree();
   renderStashes();
+  rowSource = "";
   rebuildGraph();
   renderInspector();
   renderSearch();
@@ -873,7 +875,16 @@ function loadRepository({ session, repo }, { keepRewrite = true, fromTab = false
   void refreshWorktreesList();
   void refreshUndoStatus();
   void conflicts.refresh();
-  void mrPr.refresh().then(() => { rowSource = ""; lastRows = ""; renderRows(); });
+  void mrPr.refresh().then(() => {
+    if (repo !== state.repo) return;
+    // Keep references under the pointer while forge metadata arrives.
+    for (const row of list.querySelectorAll(".commit[data-commit]")) {
+      const id = row.getAttribute("data-commit");
+      if (!id || !state.refsByCommit.has(id)) continue;
+      $(".mr-badge", row)?.remove();
+      $(".message", row)?.insertAdjacentHTML("beforebegin", graphMrBadge(graphLabels(id)));
+    }
+  });
   void advancedTools.refreshRepoExtras();
   return Promise.all([refreshWip(), refreshStashes(), loadPinnedSpine()]);
 }
@@ -1356,6 +1367,7 @@ async function switchBranch(branch, remote) {
 }
 
 function rebuildGraph() {
+  closeRefList();
   const { scope, repo } = state;
   if (!repo) return;
   visible = scope ? state.commits.filter((commit) => scope.has(commit.id)) : state.commits;
@@ -1381,20 +1393,11 @@ function rebuildGraph() {
   renderControls();
 }
 
-/**
- * @param {(typeof visible)[number]} commit
- */
-function rowButton(commit) {
-  if (commit.id === WIP) {
-    return '<li><button class="commit row-layout is-wip" data-commit="wip" data-label="WIP · Modifications locales">' +
-      '<span class="row-refs ref-column"><span class="ref wip">WIP</span></span><span aria-hidden="true"></span>' +
-      '<span class="commit-content"><span class="endpoint" hidden></span><span class="message">' +
-      'Modifications locales</span></span><span class="meta col-author"></span><span class="meta col-date"></span>' +
-      '<span class="meta hash col-sha"></span></button></li>';
-  }
+/** @param {string} id */
+function graphLabels(id) {
   const labels = [];
-  if (state.repo?.head === commit.id && !state.repo.branch) labels.push({ name: "HEAD", style: "head", glyph: "check" });
-  for (const ref of state.refsByCommit.get(commit.id) || []) {
+  if (state.repo?.head === id && !state.repo.branch) labels.push({ name: "HEAD", style: "head", glyph: "check" });
+  for (const ref of state.refsByCommit.get(id) || []) {
     const pinned = ref === state.primary;
     const active = ref.kind === "branch" && ref.name === state.repo?.branch;
     const mr = ref.kind === "branch" ? mrPr.getMrForBranch(ref.name) : null;
@@ -1407,31 +1410,58 @@ function rowButton(commit) {
       glyph: active ? "check" : pinned ? "pin" : ref.kind === "tag" ? "tag" : ref.kind === "remote" ? "cloud" : "",
     });
   }
-  labels.sort((a, b) => Number(b.style === "head") - Number(a.style === "head"));
-  const grouped = groupCoLocatedRefs(labels);
-  const shown = grouped.slice(0, 2);
-  const hidden = grouped.slice(shown.length);
-  const mrBadges = labels.flatMap(({ mr }) => mr ? [mr] : []).slice(0, 1).map((mr) =>
-    '<span class="ref mr-badge" title="' + esc(mr.reference + " · " + mr.title) + '">' + esc(mr.reference) + '</span>'
-  ).join("");
-  const refs = shown.map(({ name, style, glyph, local, remote, remotes, tracking }) =>
-    '<span class="ref ' + style + '"' + (local ? ' data-local-branch="' + esc(name) + '"' : remote ? ' data-remote-branch="' + esc(name) + '"' : '') +
-    ' title="' + esc(name + (glyph === "pin" ? " · Branche de référence épinglée" : "") +
-      (local ? (style === "head" ? " · Branche locale active" : " · Branche locale, double-clic pour s’y placer") :
-      remote ? " · Référence distante, double-clic pour aligner la branche locale" : "") + trackingDescription(tracking) +
-      (remotes.length ? "\nRéférences distantes : " + remotes.join(", ") : "")) +
-    '"><span class="ref-name">' + esc(remote ? remoteBranchName(name) : name) + '</span>' +
-    refIndicators([glyph, local ? "local" : "", remotes.length ? "cloud" : ""], tracking) + '</span>').join("") + mrBadges +
-    (hidden.length ? '<span class="ref extra-refs" title="' + esc(hidden.flatMap(({ name, remotes }) => [name, ...remotes]).join("\n")) + '">+' + String(hidden.length) + '</span>' : '');
+  return groupCoLocatedRefs(labels);
+}
+
+/** @param {ReturnType<typeof graphLabels>[number]} label @param {string} [tip] */
+function graphBadge({ name, style, glyph, local, remote, remotes, tracking }, tip) {
+  const tag = style === "tag";
+  const attrs = local ? ' data-local-branch="' + esc(name) + '"' : remote ? ' data-remote-branch="' + esc(name) + '"' :
+    tag ? ' data-tag="' + esc(name) + '"' : '';
+  const description = name + (glyph === "pin" ? " · Branche de référence épinglée" : "") +
+    (local ? (style === "head" ? " · Branche locale active" : " · Branche locale, double-clic pour s’y placer") :
+      remote ? " · Référence distante, double-clic pour aligner la branche locale" :
+      tag ? " · Tag, double-clic pour extraire le commit en HEAD détachée" : " · HEAD détachée") +
+    trackingDescription(tracking) + (remotes.length ? "\nRéférences distantes : " + remotes.join(", ") : "");
+  return (tip ? '<button type="button" data-branch-tip="' + tip + '"' : '<span') +
+    ' class="ref ' + style + '"' + attrs + ' title="' + esc(description) + '">' +
+    '<span class="ref-name">' + esc(remote && !tip ? remoteBranchName(name) : name) + '</span>' +
+    refIndicators([glyph, local ? "local" : "", remotes.length ? "cloud" : ""], tracking) +
+    (tip ? '</button>' : '</span>');
+}
+
+/** @param {ReturnType<typeof graphLabels>} labels */
+function graphMrBadge(labels) {
+  const mr = labels.find((label) => label.mr)?.mr;
+  return mr ? '<span class="ref mr-badge" title="' + esc(mr.reference + " · " + mr.title) +
+    '">' + esc(mr.reference) + '</span>' : "";
+}
+
+/**
+ * @param {(typeof visible)[number]} commit
+ */
+function rowButton(commit) {
+  if (commit.id === WIP) {
+    return '<li><button class="commit row-layout is-wip" data-commit="wip" data-label="WIP · Modifications locales">' +
+      '<span class="row-refs ref-column"><span class="ref wip">WIP</span></span><span aria-hidden="true"></span>' +
+      '<span class="commit-content"><span class="endpoint" hidden></span><span class="message">' +
+      'Modifications locales</span></span><span class="meta col-author"></span><span class="meta col-date"></span>' +
+      '<span class="meta hash col-sha"></span></button></li>';
+  }
+  const labels = graphLabels(commit.id);
+  const primary = labels[0] ? graphBadge(labels[0]) : "";
+  const refs = labels.length > 1 ? '<span class="ref-stack">' + primary +
+    '<span class="ref extra-refs">+' + String(labels.length - 1) + '</span></span>' : primary;
   const title = [commit.subject || "(message vide)", commit.parents.length > 1 ? "Fusion" : "", ...labels.map((ref) => ref.name +
     (ref.local ? (ref.style === "head" ? " (branche locale active)" : " (branche locale)") : ref.style === "remote" ? " (référence distante)" : "") +
-    trackingDescription(ref.tracking)),
+    trackingDescription(ref.tracking) + (ref.remotes.length ? " · " + ref.remotes.join(", ") : "")),
     commit.author, commit.id].filter(Boolean).join(" · ");
   const avatar = state.showAvatars ? authorAvatarHtml(commit.author) : "";
-  return '<li><button class="commit row-layout' + (state.query ? " is-match" : "") +
+  return '<li><button' + (labels.length > 1 ? ' aria-expanded="false" aria-keyshortcuts="Alt+ArrowDown"' : '') +
+    ' class="commit row-layout' + (state.query ? " is-match" : "") +
     (commit.parents.length > 1 ? " is-merge" : "") + '" data-commit="' + commit.id + '" data-label="' + esc(title) + '">' +
     '<span class="row-refs ref-column">' + refs + '</span><span aria-hidden="true"></span><span class="commit-content">' +
-    '<span class="endpoint" hidden></span><span class="message" title="' + esc(commit.subject) + '">' +
+    '<span class="endpoint" hidden></span>' + graphMrBadge(labels) + '<span class="message" title="' + esc(commit.subject) + '">' +
     highlight(commit.subject || "(message vide)") + '</span></span><span class="meta col-author">' + avatar +
     highlight(commit.author) + '</span><span class="meta col-date">' + formatDate(commit.timestamp) + '</span><span class="meta hash col-sha" title="' +
     commit.id + '">' + highlight(shortId(commit.id)) + '</span></button></li>';
@@ -1491,6 +1521,7 @@ function renderRows() {
 function syncRows(start, end) {
   const source = JSON.stringify([state.session, state.filter, graphKey(state.primary), state.query]);
   if (source !== rowSource) {
+    closeRefList();
     rowSource = source;
     list.innerHTML = '<li class="spacer" aria-hidden="true"></li><li class="spacer" aria-hidden="true"></li>';
   }
@@ -1531,7 +1562,7 @@ function syncRows(start, end) {
     row.style.setProperty("--row-lane", "var(--lane-" + node.color + ")");
     row.style.setProperty("--node-x", String(xFor(node.lane, laneStep)) + "px");
     const cell = $(".ref-column", row);
-    const hint = cell && !cell.querySelector("[data-local-branch], [data-remote-branch], .head") ? hints.get(commit.id) : null;
+    const hint = cell && !cell.firstElementChild ? hints.get(commit.id) : null;
     if (cell && hint) {
       cell.dataset.hint = hint.name;
       cell.title = "Historique de " + hint.name + " (premier parent)";
@@ -1922,7 +1953,9 @@ async function selectCommit(id, shifted = false) {
 }
 
 let menuToken = 0;
-/** @type {{token: number, commit: Commit, ref?: Ref, remote?: Ref, actions: Set<string>} | null} */
+/** @type {({token: number, actions: Set<string>} & (
+ *   {commit: Commit, ref?: Ref, remote?: Ref} | {file: ChangedFile, comparison: Comparison}
+ * )) | null} */
 let menuTarget = null;
 
 if (invoke) {
@@ -1933,13 +1966,27 @@ if (invoke) {
     const token = ++menuToken;
     const { repo, session } = state;
     if (!repo || session === null || repositoryBusy() || rewrite.editing) return;
-    const badge = closestElement(event.target, "[data-local-branch], [data-remote-branch]");
+    const fileKey = closestElement(event.target, "[data-file]")?.dataset.file;
+    const comparison = state.comparison;
+    if (fileKey && comparison) {
+      const file = displayedFiles().find((entry) => fileSelectionKey(entry) === fileKey);
+      if (!file) return;
+      const local = repo.hasWorktree && await git("localFileExists", { key: file.key });
+      if (token !== menuToken || session !== state.session || comparison !== state.comparison || repositoryBusy()) return;
+      const groups = fileMenu(comparison, file, { local, hasWorktree: repo.hasWorktree, editor: state.externalEditor });
+      menuTarget = { token, comparison, file, actions: new Set(groups.flat().map((entry) => entry.action)) };
+      await invoke("commit_context_menu", { session, id: comparison.to, token, groups });
+      return;
+    }
+    const badge = closestElement(event.target, "[data-local-branch], [data-remote-branch], [data-tag]");
     const row = closestElement(event.target, "[data-commit]");
     const id = badge?.dataset.branchTip ?? row?.dataset.commit;
     if (!id || id === WIP) return;
     const refs = state.refsByCommit.get(id) ?? [];
-    const ref = badge ? refs.find((r) => r.kind === (badge.dataset.localBranch ? "branch" : "remote")
-      && r.name === (badge.dataset.localBranch ?? badge.dataset.remoteBranch)) : tipBranch(refs, repo.branch);
+    const kind = badge?.dataset.tag ? "tag" : badge?.dataset.localBranch ? "branch" : "remote";
+    const ref = badge ? refs.find((r) => r.kind === kind
+      && r.name === (badge.dataset.localBranch ?? badge.dataset.remoteBranch ?? badge.dataset.tag)) : tipBranch(refs, repo.branch);
+    if (badge && !ref) return;
     const commit = state.commits.find((c) => c.id === id) ?? await git("commit", { id });
     if (session !== state.session || token !== menuToken) return;
     const anchor = state.choosing ? state.range?.[0] : state.selected;
@@ -1954,8 +2001,35 @@ if (invoke) {
   }));
   window.addEventListener("vedr:commit-menu", handleAction(async ({ detail }) => {
     const { action, session, id, token } = detail;
-    if (!menuTarget || menuTarget.token !== token || session !== state.session || menuTarget.commit.id !== id ||
+    if (!menuTarget || menuTarget.token !== token || session !== state.session ||
         !menuTarget.actions.has(action) || repositoryBusy() || rewrite.editing || !state.repo) return;
+    if ("file" in menuTarget) {
+      const { comparison, file } = menuTarget;
+      menuTarget = null;
+      if (id !== comparison.to || comparison !== state.comparison || !displayedFiles().includes(file)) return;
+      const { key } = file;
+      if (action === "history" || action === "blame") {
+        state.fileKey = fileSelectionKey(file);
+        state.tab = action === "history" ? "Historique" : "Blame";
+        openCentralDiff();
+        await loadDetail();
+      } else if (action === "copy-path") {
+        const text = state.repo.hasWorktree ? state.repo.path + "/" + file.path : file.path;
+        await invoke("copy_to_clipboard", { text });
+        showMessage("Chemin du fichier copié.");
+      } else if (action === "external-diff") {
+        await git("externalDiff", {
+          from: file.status === "A" ? null : comparison.from, to: file.status === "D" ? null : comparison.to,
+          key, oldKey: file.oldKey,
+        });
+      } else if (action === "restore" || action === "trash") {
+        confirmFileChange(action, file);
+      } else {
+        await git("openExternalEditor", { key, editor: action === "editor" ? state.externalEditor : action });
+      }
+      return;
+    }
+    if (menuTarget.commit.id !== id) return;
     const { ref, remote, commit } = menuTarget;
     menuTarget = null;
     const { repo } = state;
@@ -2005,11 +2079,11 @@ if (invoke) {
       else await applyFilter("solo", ref);
     } else if (action === "pin" && ref) {
       pinBranch(ref);
-    } else if (action === "copy" || action === "copy-branch" || action === "patch") {
+    } else if (action === "copy" || action === "copy-branch" || action === "copy-tag" || action === "patch") {
       const text = action === "patch" ? await git("commitPatch", { id }) : action === "copy" ? id : name;
       if (session !== state.session || !text) return;
       await invoke("copy_to_clipboard", { text });
-      showMessage(action === "patch" ? "Patch copié." : action === "copy" ? "SHA copié." : "Nom de branche copié.");
+      showMessage(action === "patch" ? "Patch copié." : action === "copy" ? "SHA copié." : action === "copy-tag" ? "Nom du tag copié." : "Nom de branche copié.");
     } else if (action === "branch-link" && remote) {
       await mrPr.copyForgeLink("branch", remoteBranchName(remote.name), remote.name.split("/")[0]);
     } else if (action === "commit-link") {
@@ -2428,22 +2502,25 @@ commitMessage.addEventListener("input", () => {
   confirmChange.disabled = !state.commitDraft.trim();
 });
 
-function confirmRestoreCommitFile() {
+/** @param {"restore" | "trash"} action @param {ChangedFile | undefined} file */
+function confirmFileChange(action, file) {
   if (state.worktreeOperation || state.switching || state.opening || state.fetching || restoreDialog.open) return;
-  const file = currentFile();
   const rev = state.comparison?.to;
-  if (!state.repo?.hasWorktree || !file || !rev || rev === WIP || state.activeStash || file.status === "D") return;
-  pendingChange = { session: state.session, kind: "restoreCommitFile", file, commitId: rev };
+  const trash = action === "trash";
+  if (!state.repo?.hasWorktree || !file || !rev || (!trash && (rev === WIP || state.activeStash || file.status === "D"))) return;
+  pendingChange = trash ? { session: state.session, kind: "trashFile", file } :
+    { session: state.session, kind: "restoreCommitFile", file, commitId: rev };
   stashFields.hidden = true;
   commitFields.hidden = true;
   confirmChange.classList.add("danger");
   confirmChange.disabled = false;
   requiredElement("#restore-path", "p").hidden = false;
   requiredElement("#restore-path", "p").textContent = file.path;
-  requiredElement("#restore-title", "h2").textContent = "Restaurer depuis le commit " + shortId(rev) + " ?";
+  requiredElement("#restore-title", "h2").textContent = trash ? "Placer ce fichier dans la corbeille ?" : "Restaurer depuis le commit " + shortId(rev) + " ?";
   requiredElement("#restore-description", "p").textContent =
+    trash ? "Le fichier de la copie de travail, avec ses modifications locales, sera déplacé dans la corbeille. L’index restera intact." :
     "La version du fichier dans le commit " + shortId(rev) + " remplacera le fichier dans votre copie de travail.";
-  confirmChange.textContent = "Restaurer cette version";
+  confirmChange.textContent = trash ? "Placer dans la corbeille" : "Restaurer cette version";
   restoreDialog.showModal();
 }
 
@@ -2554,17 +2631,21 @@ requiredElement("#restore-dialog form", "form").addEventListener("submit", (even
   if (kind !== "dropStash") wipVersion++;
   state.worktreeOperation = {
     createStash: "Création du stash…", applyStash: "Réapplication du stash…", restore: "Restauration en cours…",
-    restoreCommitFile: "Restauration depuis le commit…",
+    restoreCommitFile: "Restauration depuis le commit…", trashFile: "Déplacement dans la corbeille…",
     dropStash: "Suppression du stash…", popStash: "Pop en cours…", createCommit: "Création du commit…",
   }[kind];
   updateRepositoryControls();
   renderInspector();
   let message;
   try {
+    if (kind === "trashFile") {
+      await git("trashFile", { key: request.file.key });
+      message = "Fichier placé dans la corbeille.";
+      return;
+    }
     if (kind === "restoreCommitFile") {
       await git("restoreCommitFile", { id: request.commitId, key: request.file.key });
       message = "Fichier restauré depuis le commit " + shortId(request.commitId) + ".";
-      await refreshWip();
       return;
     }
     if (kind === "createCommit") {
@@ -2634,7 +2715,7 @@ requiredElement("#restore-dialog form", "form").addEventListener("submit", (even
       all ? "Modifications suivies annulées." : "Fichier restauré.";
   } catch (error) {
     // Git can report an error after updating some paths. Reread the actual WIP.
-    if (!stashChange && !stash) await inspect(null, WIP, null, true);
+    if ((kind === "restore" && !stash) || kind === "createCommit") await inspect(null, WIP, null, true);
     message = String(error);
   } finally {
     state.worktreeOperation = null;
@@ -2642,7 +2723,11 @@ requiredElement("#restore-dialog form", "form").addEventListener("submit", (even
     renderInspector();
     if (state.inspector) $('[data-file][aria-pressed="true"]', inspector)?.focus({ preventScroll: true });
     showMessage(message);
-    if ((stash || stashChange) && kind !== "dropStash") void refreshWip();
+    if (kind === "trashFile" && state.comparison?.wip && state.range?.length === 2) {
+      await inspect(state.comparison.from, state.comparison.to, null, true);
+    } else if ((stash || stashChange || kind === "restoreCommitFile" || kind === "trashFile") && kind !== "dropStash") {
+      void refreshWip();
+    }
     if (["createStash", "dropStash", "popStash"].includes(kind)) void refreshStashes();
   }
 })(); });
@@ -2795,6 +2880,7 @@ function renderDetail(forCentral = false) {
 
 function openCentralDiff() {
   if (!state.inspector || !currentFile()) return;
+  closeRefList();
   if (!state.centralDiffOpen) {
     state.savedGraphScroll = scroller.scrollTop;
     state.branchPanelWasOpen = !requiredElement("#branch-panel", "aside").hidden;
@@ -3169,7 +3255,69 @@ document.addEventListener("click", (event) => {
   if (!closestElement(event.target, "#columns-button, #columns-options")) toggleColumns(false);
 });
 
+// A sibling of the commit button keeps each expanded reference independently actionable.
+const refList = document.createElement("div");
+refList.className = "ref-list";
+refList.popover = "manual";
+refList.setAttribute("role", "group");
+refList.setAttribute("aria-label", "Branches et tags du commit");
+
+function closeRefList(restoreFocus = false) {
+  const row = refList.previousElementSibling;
+  if (row?.getAttribute("aria-expanded") !== "true") return;
+  // Removing a focused button fires focusout synchronously.
+  row.setAttribute("aria-expanded", "false");
+  refList.remove();
+  if (restoreFocus && row instanceof HTMLElement) row.focus({ preventScroll: true });
+}
+
+/** @param {HTMLElement} row */
+function openRefList(row, keyboard = false) {
+  const id = row.dataset.commit;
+  const stack = $(".ref-stack", row);
+  if (!id || !stack || !row.parentElement) return;
+  if (refList.previousElementSibling !== row) {
+    closeRefList();
+    const bounds = scroller.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    const above = rect.bottom - bounds.top;
+    const below = bounds.top + scroller.clientHeight - rect.top;
+    refList.innerHTML = graphLabels(id).map((label) => graphBadge(label, id)).join("");
+    // The first click can resize the graph when it opens the inspector. Keep the
+    // menu anchored in the viewport so the second click hits the same reference.
+    refList.style.minWidth = String(stack.offsetWidth) + "px";
+    refList.style.maxWidth = String(Math.min(560, scroller.clientWidth - 20)) + "px";
+    refList.style.setProperty("--row-lane", row.style.getPropertyValue("--row-lane"));
+    refList.style.setProperty("--ref-left", String(Math.max(bounds.left, stack.getBoundingClientRect().left)) + "px");
+    refList.style.setProperty("--ref-top", String(rect.top) + "px");
+    refList.style.setProperty("--ref-bottom", String(window.innerHeight - rect.bottom) + "px");
+    row.parentElement.append(refList);
+    if (CSS.supports("selector(:popover-open)")) refList.showPopover();
+    const up = refList.scrollHeight > below && above > below;
+    refList.classList.toggle("opens-up", up);
+    refList.style.maxHeight = String(Math.floor(up ? above : below)) + "px";
+    refList.scrollTop = 0;
+    row.setAttribute("aria-expanded", "true");
+  }
+  if (keyboard) $("button", refList)?.focus({ preventScroll: true });
+}
+
+list.addEventListener("pointerover", (event) => {
+  const stack = closestElement(event.target, ".ref-stack");
+  const row = stack?.closest(".commit");
+  if (row instanceof HTMLElement && event.pointerType !== "touch") openRefList(row);
+});
+document.addEventListener("pointerover", (event) => {
+  if (!refList.isConnected || !(event.target instanceof Node) || refList.contains(event.target)) return;
+  if (!closestElement(event.target, ".ref-stack") && !refList.querySelector(":focus-visible")) closeRefList();
+});
+refList.addEventListener("focusout", (event) => {
+  if (!(event.relatedTarget instanceof Node && refList.contains(event.relatedTarget))) closeRefList();
+});
+window.addEventListener("blur", () => { closeRefList(); });
+
 scroller.addEventListener("scroll", () => {
+  closeRefList();
   if (scrollFrame) return;
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
@@ -3184,7 +3332,11 @@ scroller.addEventListener("scroll", () => {
 }, { passive: true });
 scroller.addEventListener("click", (event) => {
   const row = closestElement(event.target, "[data-commit]");
-  const id = row?.dataset.commit;
+  if (row && closestElement(event.target, ".extra-refs")) {
+    openRefList(row, true);
+    return;
+  }
+  const id = row?.dataset.commit ?? closestElement(event.target, ".ref-list button")?.dataset.branchTip;
   if (id && event.detail < 2 && !state.switching) {
     if (!rewrite.selectCommit(state.commits.find((commit) => commit.id === id))) selectCommit(id, event.shiftKey).catch(showMessage);
     else {
@@ -3196,14 +3348,42 @@ scroller.addEventListener("click", (event) => {
   if (pager?.dataset.page === "first") changePage(0).catch(showMessage);
   else if (pager?.dataset.page === "more") loadMore()?.catch(showMessage);
 });
+/** @param {HTMLElement} badge */
+function checkoutGraphRef(badge) {
+  if (rewrite.choosing || rewrite.editing || repositoryBusy() || !state.repo?.hasWorktree) return;
+  const id = badge.dataset.branchTip ?? badge.closest(".commit")?.getAttribute("data-commit");
+  closeRefList();
+  if (badge.dataset.tag && id) void runBranchGitOp("checkoutCommit", { id });
+  else checkoutBranch(badge).catch(showMessage);
+}
+
 list.addEventListener("dblclick", (event) => {
-  const badge = closestElement(event.target, "[data-local-branch], [data-remote-branch]");
-  if (badge && !rewrite.choosing) checkoutBranch(badge).catch(showMessage);
+  const badge = closestElement(event.target, "[data-local-branch], [data-remote-branch], [data-tag]");
+  if (badge) checkoutGraphRef(badge);
 });
 list.addEventListener("keydown", (event) => {
+  const entry = closestElement(event.target, ".ref-list button");
+  if (entry) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      checkoutGraphRef(entry);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      const forward = (event.key === "ArrowDown") !== refList.classList.contains("opens-up");
+      const next = forward ? entry.nextElementSibling : entry.previousElementSibling;
+      if (next instanceof HTMLElement) next.focus();
+    }
+    return;
+  }
   if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
   const row = closestElement(event.target, "[data-commit]");
   if (!row) return;
+  if (event.altKey && event.key === "ArrowDown" && row.hasAttribute("aria-expanded")) {
+    event.preventDefault();
+    openRefList(row, true);
+    return;
+  }
+  closeRefList();
   const current = visible.findIndex(({ id }) => id === row.dataset.commit);
   const next = event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1 :
     Math.max(0, Math.min(visible.length - 1, current + (event.key === "ArrowUp" ? -1 : 1)));
@@ -3240,7 +3420,7 @@ inspector.addEventListener("click", handleAction(async (event) => {
     const file = currentFile();
     if (file) git("openExternalEditor", { key: file.key, line: 1, editor: state.externalEditor }).catch(showMessage);
   } else if (button.dataset.action === "restore-commit-file") {
-    confirmRestoreCommitFile();
+    confirmFileChange("restore", currentFile());
   } else if (button.dataset.action === "revert-commit" && state.commit) {
     runBranchGitOp("revertCommit", { id: state.commit.id }).catch(showMessage);
   } else if (button.dataset.action === "copy-forge-link" && state.commit) {
@@ -3335,7 +3515,7 @@ centralDiff.addEventListener("click", (event) => {
   } else if (button.dataset.centralAction === "restore-file") {
     confirmRestore(false);
   } else if (button.dataset.centralAction === "restore-commit-file") {
-    confirmRestoreCommitFile();
+    confirmFileChange("restore", currentFile());
   } else if (button.dataset.centralAction === "index-file") {
     updateIndexFile().catch(showMessage);
   } else if (button.dataset.action === "index-selection") {
@@ -3365,6 +3545,11 @@ branchRail.addEventListener("click", () => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && refList.isConnected) {
+    event.preventDefault();
+    closeRefList(refList.contains(document.activeElement));
+    return;
+  }
   if (rewriteDialog.open || restoreDialog.open || checkoutDialog.open || network.dialog.open) return;
   if (tabs.handleShortcut(event)) return;
   if (event.metaKey || event.ctrlKey) {
@@ -3481,6 +3666,7 @@ function openShortcutsDialog() {
     ["Ctrl + `", "Afficher ou masquer le terminal intégré"],
     ["⌘ ,", "Ouvrir les Préférences"],
     ["Maj + clic", "Comparer deux commits (A / B)"],
+    ["⌥ ↓", "Afficher les branches et tags du commit sélectionné"],
     ["⌥ ↑ / ⌥ ↓", "Aller au bloc précédent / suivant dans le diff"],
     ["1 / 2 / 3 / 4", "Choisir la résolution d’un conflit actif"],
     ["Échap", "Fermer le diff plein écran, un menu ou les Préférences"],

@@ -66,13 +66,16 @@ export function groupCoLocatedRefs(labels) {
   /** @type {Array<Label & {remotes: string[]}>} */
   const entries = labels.map((label) => ({ ...label, remotes: [] }));
   const locals = new Map(entries.filter(({ local }) => local).map((label) => [label.name, label]));
+  /** @param {RefLabel} label */
+  const priority = (label) => label.style === "head" ? 0 : label.style === "pinned" ? 1 :
+    label.local ? 2 : label.style === "remote" ? 3 : 4;
   return entries.filter((label) => {
     if (label.style !== "remote") return true;
     const local = locals.get(label.name.slice(label.name.indexOf("/") + 1));
     if (!local) return true;
     local.remotes.push(label.name);
     return false;
-  });
+  }).sort((a, b) => priority(a) - priority(b));
 }
 
 /**

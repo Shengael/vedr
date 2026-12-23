@@ -107,6 +107,7 @@ async function launchBrowser(temp, fixture, env = process.env) {
     await cdp("Page.enable");
     await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `window.__TAURI__ = { core: { invoke: async (command, args) => {
+      if (command === 'copy_to_clipboard') { window.__copied = args.text; return null; }
       if (command === 'commit_context_menu') {
         window.__vedrTestContextMenu = args;
         return null;
@@ -211,8 +212,11 @@ test("application UI talks to the real Rust session: open, investigate, search a
           const cell = row.querySelector(selector);
           return getComputedStyle(cell).display === "none" ? null : cell.getBoundingClientRect().left;
         });
-        return { head: metrics(head), noRef: metrics(noRef) };
+        return { head: metrics(head), noRef: metrics(noRef), height: head.getBoundingClientRect().height,
+          refs: head.querySelector(".ref-column").getBoundingClientRect().width };
       })()`);
+      assert.equal(alignment.height, 28);
+      assert.ok(alignment.refs <= 164 && alignment.refs >= 105);
       assert.notEqual(alignment.noRef[0], null, "an empty refs column keeps its grid cell");
       assert.deepEqual(alignment.noRef, alignment.head, "message, metadata and SHA align on rows without refs");
     };
@@ -335,6 +339,33 @@ test("application UI talks to the real Rust session: open, investigate, search a
     await wait(text(".diff-row.del", "30"), "reverse patch");
     await click("[data-action=swap]");
     await wait(text(".diff-row.add", "30"), "restore patch");
+    const fileMenu = async () => {
+      await action(`window.__vedrTestContextMenu = null;
+        const row = [...document.querySelectorAll('[data-file]')].find(x => x.textContent.includes('session.test.ts'));
+        row.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));`);
+      await wait("!!window.__vedrTestContextMenu", "native file context menu");
+      return evaluate("window.__vedrTestContextMenu.groups.flat().map(item => item.action)");
+    };
+    const chooseFileAction = (action) => evaluate(`window.dispatchEvent(new CustomEvent('vedr:commit-menu',
+      {detail:{...window.__vedrTestContextMenu, action:${JSON.stringify(action)}}}))`);
+    assert.deepEqual(await fileMenu(), ["history", "blame", "external-diff", "editor", "system", "finder", "copy-path", "textedit", "trash", "restore"]);
+    await chooseFileAction("copy-path");
+    assert.equal(await evaluate("window.__copied"), path.join(fixture, "tests/auth/session.test.ts"));
+    await chooseFileAction("trash");
+    assert.equal(await evaluate("document.querySelector('#restore-dialog').open"), false, "used menu token expires");
+    for (const command of ["trash", "restore"]) {
+      await fileMenu();
+      await chooseFileAction(command);
+      await wait("document.querySelector('#restore-dialog').open", "confirm " + command);
+      assert.equal(await evaluate("document.querySelector('#restore-path').textContent"), "tests/auth/session.test.ts");
+      await click("#restore-dialog [value=cancel]");
+      assert.ok(await evaluate(`document.querySelector('[data-file][aria-pressed=true]').textContent.includes('session.ts')`));
+    }
+    await click("[data-file-view=tree]");
+    await fileMenu();
+    await chooseFileAction("history");
+    await wait(text(".history-rows", "Ajoute un test de renouvellement"), "file history via tree menu");
+    await click("[data-file-view=path]");
     await action("const row = [...document.querySelectorAll('[data-file]')].find(x => x.textContent.includes('session.test.ts')); row.click();");
     await click("[data-tab=Historique]");
     await wait(text(".history-rows", "Ajoute un test de renouvellement"), "file history");
@@ -765,6 +796,104 @@ test("application UI talks to the real Rust session: open, investigate, search a
     await wait(text("#repo-name", "transit-api"), "opening the original worktree switches the view back");
     assert.equal(events.length, 0, "no uncaught runtime errors");
     assert.ok(Date.now() - start < 60000);
+  } finally {
+    await browser?.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("shared commit tips expand without shifting the graph and target the chosen reference", async () => {
+  const temp = await mkdtemp("/private/tmp/vedr-ref-list-");
+  const fixture = path.join(temp, "transit-api");
+  let browser;
+  try {
+    execFileSync(path.join(root, "scripts/fixture.sh"), [fixture], { stdio: "pipe" });
+    const git = (...args) => execFileSync("/usr/bin/git", ["-C", fixture, ...args], { encoding: "utf8" }).trim();
+    git("branch", "alpha/long-branch-name-for-checkout");
+    git("tag", "release-3.12.16-rc.0");
+    git("update-ref", "refs/remotes/team/review", "HEAD");
+    for (const tag of ["v2", "v2-rc", "v2-rc-extra-long-name-which-must-wrap-in-small-windows", "v2-test"]) {
+      git("tag", tag, "HEAD~11");
+    }
+    browser = await launchBrowser(temp, fixture);
+    const { cdp, evaluate, wait, click, capture, events } = browser;
+    const move = async (selector) => {
+      const point = await evaluate(`(() => {
+        const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      })()`);
+      await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+      return point;
+    };
+    const press = async (point, button, clickCount = 1) => {
+      await cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button, clickCount });
+      await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button, clickCount });
+    };
+    await wait("!!document.querySelector('#welcome-open:enabled')", "welcome");
+    await click("#welcome-open");
+    await wait("document.querySelector('.ref-stack .extra-refs')?.textContent === '+3'", "one badge and three additional names");
+    const ready = "!!document.querySelector('[data-stash-ref], #stash-list .branch-empty:not([role=status])')";
+    await wait(ready, "repository ready");
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.ref-stack:has(.head) .ref-name'), n => n.textContent)"), ["fix/session-timeout"]);
+    const rows = "Array.from(document.querySelectorAll('.commit'), r => r.getBoundingClientRect().y)";
+    const before = await evaluate(rows);
+    await capture("refs-compact");
+    await move(".ref-stack .head");
+    await wait("document.querySelectorAll('.ref-list button').length === 4", "hover the primary");
+    await move(".ref-list [data-tag]");
+    assert.deepEqual(await evaluate(rows), before);
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.ref-list .ref-name'), n => n.textContent)"),
+      ["fix/session-timeout", "alpha/long-branch-name-for-checkout", "team/review", "release-3.12.16-rc.0"]);
+    await capture("refs-expanded");
+    await move(".commit .message");
+    await wait("!document.querySelector('.ref-list')", "leave the list");
+    await move(".extra-refs");
+    await wait("!!document.querySelector('.ref-list')", "hover the counter");
+    await press(await move(".ref-list [data-tag]"), "right");
+    await wait("window.__vedrTestContextMenu?.groups.flat().some(i => i.action === 'copy-tag')", "tag context menu");
+    assert.ok(!await evaluate("window.__vedrTestContextMenu.groups.flat().some(i => i.action === 'push')"));
+    await move(".extra-refs");
+    await press(await move('.ref-list [data-local-branch^="alpha/"]'), "right");
+    await wait("window.__vedrTestContextMenu.groups.flat().some(i => i.action === 'rename' && i.label.includes('alpha/'))", "other branch context menu");
+    await move(".extra-refs");
+    const branch = await move('.ref-list [data-local-branch^="alpha/"]');
+    await press(branch, "left");
+    await delay(55);
+    await press(branch, "left", 2);
+    await wait("document.querySelector('.ref-stack .head')?.dataset.localBranch === 'alpha/long-branch-name-for-checkout'", "double click changes active branch");
+    assert.equal(git("branch", "--show-current"), "alpha/long-branch-name-for-checkout");
+    await wait(ready, "repository refreshed after checkout");
+    await move(".commit .message");
+    await evaluate("document.querySelector('.commit:has(.ref-stack)').focus()");
+    const key = (key, modifiers = 0) => cdp("Input.dispatchKeyEvent", { type: "keyDown", key, modifiers });
+    await key("ArrowDown", 1);
+    await wait("document.activeElement.matches('.ref-list button.head')", "open with keyboard");
+    await key("ArrowDown");
+    assert.equal(await evaluate("document.activeElement.dataset.localBranch"), "fix/session-timeout");
+    await key("Escape");
+    assert.ok(await evaluate("!document.querySelector('.ref-list') && document.activeElement.matches('.commit')"));
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 900, height: 650, deviceScaleFactor: 1, mobile: false });
+    await evaluate("document.querySelector('[data-tag=v2]').scrollIntoView({block:'end'})");
+    await move("[data-tag=v2]");
+    await wait("!!document.querySelector('.ref-list.opens-up')", "expand upwards at the bottom of the graph");
+    assert.ok(await evaluate(`(() => {
+      const panel = document.querySelector('.ref-list');
+      const bounds = document.querySelector('#graph-scroll').getBoundingClientRect();
+      const rect = panel.getBoundingClientRect();
+      return rect.top >= bounds.top && rect.bottom <= bounds.bottom + 1 && panel.clientWidth === panel.scrollWidth;
+    })()`), "long tags wrap within the graph");
+    await capture("refs-up");
+    await move(".column-bar");
+    await evaluate("document.querySelector('#graph-scroll').scrollTop = 0");
+    await wait("!document.querySelector('.ref-list')", "scroll dismisses references");
+    await move(".extra-refs");
+    const tag = await move(".ref-list [data-tag]");
+    await press(tag, "left");
+    await press(tag, "left", 2);
+    await wait("document.querySelector('#branch-label').textContent.includes('HEAD détachée')", "double-click tag detaches HEAD");
+    assert.equal(git("branch", "--show-current"), "");
+    assert.equal(git("rev-parse", "HEAD"), git("rev-parse", "release-3.12.16-rc.0"));
+    assert.deepEqual(events, []);
   } finally {
     await browser?.close();
     await rm(temp, { recursive: true, force: true });

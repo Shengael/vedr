@@ -43,7 +43,7 @@ Le bundle macOS utilise l’[icône ICNS du projet](src-tauri/icons/icon.icns). 
 
 Les couleurs ci-dessous décrivent la palette Vedr en mode sombre. Pour les variantes claires et sombres, se référer aux [palettes CSS](prototype/themes.css). Les boutons, champs et dialogues suivent les [conventions des composants](DESIGN.md#components). Les couleurs ANSI du terminal restent indépendantes du thème.
 
-Dans [Apparence UI](README.md#choisir-un-thème), les miniatures reprennent la disposition du graphe. Le mode **Système** juxtapose les variantes claire et sombre. La coche identifie la palette choisie indépendamment des couleurs.
+Dans [Apparence UI](docs/guide.md#choisir-un-thème), les miniatures reprennent la disposition du graphe. Le mode **Système** juxtapose les variantes claire et sombre. La coche identifie la palette choisie indépendamment des couleurs.
 
 ### Surfaces & Interface (Neutres froids)
 
@@ -100,8 +100,9 @@ L’interface utilise Inter et le code utilise une police à chasse fixe, JetBra
 
 ## 5. Règles de lisibilité du graphe
 
-- **Repères stables.** L’épingle choisit la voie de premier parent placée à gauche du graphe lorsqu’elle est visible. La colonne **Branches / Tags** précède les voies. Un trait relie chaque groupe d’étiquettes à son nœud. L’écran et le nuage distinguent les branches locales et distantes, y compris lorsqu’elles partagent un nom et un commit. Les badges MR/PR portent leur numéro (`!N` ou `#N`).
-- **Suggestion au survol et au clavier.** Un nom atténué indique une branche possible sur une ligne sans étiquette de branche. Un commit peut appartenir à plusieurs branches. La suggestion reste distincte des références réelles et conserve le menu du commit.
+- **Repères stables.** L’épingle choisit la voie de premier parent placée à gauche du graphe lorsqu’elle est visible. La colonne **Branches / Tags** précède les voies. Un trait relie chaque groupe d’étiquettes à son nœud. L’écran et le nuage distinguent les branches locales et distantes, y compris lorsqu’elles partagent un nom et un commit. Le numéro de MR/PR (`!N` ou `#N`) précède le message de commit.
+- **Plusieurs références sur un commit.** Une seule étiquette reste visible, en priorité celle de la branche active. Le compteur `+N` reste lisible même si le nom est tronqué. La liste se déplie au-dessus ou au-dessous de la ligne sans décaler les nœuds.
+- **Suggestion au survol et au clavier.** Un nom atténué indique une branche possible sur une ligne sans étiquette. Un commit peut appartenir à plusieurs branches. La suggestion reste distincte des références réelles et conserve le menu du commit.
 - **Formes qui indiquent la topologie.** Le commit ordinaire utilise un nœud plein et le merge un nœud creux. Les connexions principales font 2 px et les connexions secondaires de merge 1,65 px. Les libellés distinguent `HEAD`, la référence épinglée et `WIP`.
 - **États cumulables.** Le survol nuance le fond. La sélection ajoute un fond distinct et une barre latérale persistante. Le focus clavier ajoute un contour indépendant. Un résultat de recherche souligne le texte correspondant. Les repères `A/B` identifient les bornes sur les lignes affichées.
 - **Hiérarchie adaptative.** Les seuils responsive de masquage automatique des colonnes (Auteur, Date) et le passage en retour à la ligne de la barre d’actions supérieure (sans masquage des contrôles) sont détaillés dans [DESIGN.md](DESIGN.md#layout). Le SHA reste toujours visible en automatique.
@@ -122,14 +123,15 @@ vedr   📁 api ▾  ⎇ correctif   Rechercher « session » [1]   Fetch  Pull 
 LOCALES        │ Branches / Tags   Graphe  Commit        │ a73fc04 · Ajuste... [3]
  ✓ correctif   │ main [2] ──────────●      Publie...     │ Shengaël · Parent b107d
    main        │                    ◎─╮    Fusionne...   │ ───────────────────────
-DISTANTES      │ ✓ correctif ───────│─●    Ajuste...     │ Fichiers (2) Path|Tree
+DISTANTES      │ ✓ correctif +2 ────│─●    !561 Ajuste   │ Fichiers (2) Path|Tree
 WORKTREES      │                    │ ●    Ajoute...     │  📄 src/session.ts    M
 PR / MR (!561) │ v1.8 ──────────────●─╯    Version 1.8   │  📄 test/session.ts   +
 ```
 
 1. La barre supérieure d’onglets (intégrée aux feux tricolores macOS) combine Launchpad, onglets multi-dépôts, notifications, Préférences et profil actif.
 2. Le graphe reste pleinement visible au centre (voie épinglée à gauche, nœud creux de fusion, `HEAD` en ambre).
-3. L’inspecteur droit affiche les métadonnées du commit et la liste pleine hauteur des fichiers — **sans panneau code étriqué**.
+   Sur la ligne `correctif`, `+2` signale deux autres noms. Le survol du nom ou du compteur révèle les trois références. `!561` identifie la merge request.
+3. L’inspecteur droit affiche les métadonnées et la liste des fichiers. Un clic sur un fichier ouvre le diff et un clic droit ouvre son [menu](docs/guide.md#menu-des-fichiers).
 
 ### État 2 — Lire le diff en grand format (simple clic sur un fichier)
 
@@ -171,7 +173,7 @@ LOCAL          │ Historique               Comparer A/B   │ A ec94192 → B a
 ## 7. Validation
 
 - **Scénario de référence.** Partir d’un tag sain, le comparer à un commit en régression, ouvrir un fichier en diff Split plein écran, remonter par *History* ou *Blame* vers le commit coupable, puis revenir à la comparaison initiale.
-- **Couverture automatisée.** Les [tests des thèmes](tests/themes.test.mjs) vérifient la correspondance entre le registre et les palettes. Les [tests des préférences](tests/preferences.test.mjs) couvrent les changements rapides et les erreurs de sauvegarde. Voir les [suites de validation](README.md#suites-de-tests).
+- **Couverture automatisée.** Les [tests des thèmes](tests/themes.test.mjs) vérifient la correspondance entre le registre et les palettes. Les [tests des préférences](tests/preferences.test.mjs) couvrent les changements rapides et les erreurs de sauvegarde. Voir les [suites de validation](docs/developpement.md#suites-de-tests).
 - **Contrôles visuels et d’accessibilité.** Vérifier la fenêtre au minimum (`740 × 530`), les contrastes des surfaces rendues (y compris en niveaux de gris), la navigation clavier et la restitution VoiceOver dans WKWebView.
 
 ---

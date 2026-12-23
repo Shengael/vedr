@@ -82,8 +82,8 @@ pub fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()
 }
 
-fn is_oid(id: &str) -> bool {
-    matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+fn valid_menu_target(id: &str) -> bool {
+    id == "wip" || matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 #[derive(serde::Deserialize)]
@@ -102,8 +102,8 @@ pub async fn commit_context_menu(
     token: u64,
     groups: Vec<Vec<MenuEntry>>,
 ) -> Result<(), String> {
-    if !is_oid(&id) {
-        return Err("Identifiant de commit invalide.".into());
+    if !valid_menu_target(&id) {
+        return Err("Cible du menu invalide.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let item = |action: &str, label: &str| {
@@ -161,7 +161,7 @@ fn parse_menu_id(id: &str) -> Option<(&str, u64, &str, u64)> {
     let [prefix, action, session, commit, token] =
         id.split(':').collect::<Vec<_>>().try_into().ok()?;
     if prefix != PREFIX
-        || !is_oid(commit)
+        || !valid_menu_target(commit)
         || action.is_empty()
         || !action.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
     {
@@ -194,7 +194,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn limits_actions_to_valid_commit_menu_ids() {
+    fn limits_actions_to_valid_menu_targets() {
         let sha = "a".repeat(40);
         assert_eq!(
             parse_menu_id(&format!("vedr-commit:compare:2:{sha}:9")),
@@ -204,5 +204,9 @@ mod tests {
         assert!(parse_menu_id("vedr-commit:copy:2:HEAD:1").is_none());
         assert!(parse_menu_id(&format!("vedr-commit:open:0:{sha}:extra")).is_none());
         assert!(parse_menu_id("close").is_none());
+        assert_eq!(
+            parse_menu_id("vedr-commit:copy-path:2:wip:7"),
+            Some(("copy-path", 2, "wip", 7))
+        );
     }
 }

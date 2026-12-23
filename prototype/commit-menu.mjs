@@ -22,6 +22,31 @@ function item(action, label, children) {
 }
 
 /**
+ * @param {import("./app-types.js").Comparison} comparison
+ * @param {import("./app-types.js").ChangedFile} file
+ * @param {{local: boolean, hasWorktree: boolean, editor: string}} options
+ */
+export function fileMenu(comparison, file, { local, hasWorktree, editor }) {
+  const committed = !comparison.wip && !comparison.stash;
+  const groups = [];
+  if (committed) groups.push([item("history", "Historique du fichier"), item("blame", "Blame du fichier")]);
+  const open = [];
+  if (committed && file.status !== " ") open.push(item("external-diff", "Ouvrir dans un outil de diff externe"));
+  if (local) {
+    const name = editor === "cursor" ? "Cursor" : editor === "zed" ? "Zed" : "VS Code";
+    if (editor !== "system") open.push(item("editor", "Ouvrir dans " + name));
+    open.push(item("system", "Ouvrir avec l’application par défaut"), item("finder", "Afficher dans le Finder"));
+  }
+  if (open.length) groups.push(open);
+  groups.push([item("copy-path", "Copier le chemin du fichier")]);
+  if (local) groups.push([item("textedit", "Modifier dans TextEdit"), item("trash", "Placer dans la corbeille…")]);
+  if (committed && hasWorktree && file.status !== "D") {
+    groups.push([item("restore", "Restaurer depuis ce commit…")]);
+  }
+  return groups;
+}
+
+/**
  * @param {Repo} repo
  * @param {Commit} commit
  * @param {Ref | undefined} ref
@@ -30,6 +55,7 @@ function item(action, label, children) {
 export function commitMenu(repo, commit, ref, options) {
   const { branch, head, hasWorktree } = repo;
   const { id, parents } = commit;
+  const tag = ref?.kind === "tag";
   const name = ref?.name;
   const local = ref?.kind === "branch";
   const active = local && branch === name;
@@ -51,8 +77,8 @@ export function commitMenu(repo, commit, ref, options) {
   }
   const navigate = [];
   if (hasWorktree) {
-    const detached = "Checkout du commit " + shortId(id) + " (HEAD détachée)";
-    navigate.push(name && !active ? item("", "Checkout", [
+    const detached = tag ? "Checkout du tag « " + target + " » (HEAD détachée)" : "Checkout du commit " + shortId(id) + " (HEAD détachée)";
+    navigate.push(name && !active && !tag ? item("", "Checkout", [
       ["checkout", local ? "Basculer sur « " + name + " »" : "Extraire « " + name + " » en local…"],
       ["detach", detached],
     ]) : item("detach", detached));
@@ -78,7 +104,7 @@ export function commitMenu(repo, commit, ref, options) {
     groups.push(changes);
   }
   const manage = [];
-  if (options.connected && name && writable && (local || name.startsWith("origin/"))) {
+  if (options.connected && name && !tag && writable && (local || name.startsWith("origin/"))) {
     manage.push(item("pr", active ? "Créer une MR / PR depuis « " + name + " »…" : "Créer une MR / PR vers « " + name + " »…"));
   }
   if (active && writable) manage.push(item("apply", "Appliquer un patch…"));
@@ -92,7 +118,7 @@ export function commitMenu(repo, commit, ref, options) {
   if (options.canCompare) inspect.push(item("compare", "Comparer avec le commit sélectionné"));
   groups.push(inspect);
   const copy = [];
-  if (name) copy.push(item("copy-branch", "Copier le nom de la branche"));
+  if (name) copy.push(tag ? item("copy-tag", "Copier le nom du tag") : item("copy-branch", "Copier le nom de la branche"));
   copy.push(item("copy", "Copier le SHA du commit"));
   if (remote) copy.push(item("branch-link", "Copier le lien vers « " + remote.name + " »"));
   if (remote || repo.refs.some((r) => r.kind === "remote" && r.name.startsWith("origin/"))) {
@@ -100,7 +126,7 @@ export function commitMenu(repo, commit, ref, options) {
   }
   if (parents.length < 2) copy.push(item("patch", "Copier le patch du commit"));
   groups.push(copy);
-  if (ref) groups.push([item("pin", options.pinned ? "Désépingler" : "Épingler à gauche du graphe"),
+  if (ref && !tag) groups.push([item("pin", options.pinned ? "Désépingler" : "Épingler à gauche du graphe"),
     item("solo", options.solo ? "Quitter Solo" : "Solo (filtrer le graphe)")]);
   groups.push([item("tag", "Créer un tag ici…"), item("annotate", "Créer un tag annoté ici…")]);
   return { groups: groups.filter((group) => group.length), remote };

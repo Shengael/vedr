@@ -131,6 +131,18 @@ pub enum Request {
         id: String,
         key: String,
     },
+    LocalFileExists {
+        key: String,
+    },
+    TrashFile {
+        key: String,
+    },
+    ExternalDiff {
+        from: Option<String>,
+        to: Option<String>,
+        key: String,
+        old_key: Option<String>,
+    },
     OpenExternalEditor {
         key: String,
         line: Option<usize>,
@@ -933,6 +945,20 @@ impl Session {
             }
             Request::RestoreCommitFile { id, key } => {
                 self.change_worktree(session, |repo| repo.restore_commit_file(&id, &key))?;
+                Ok(Value::Null)
+            }
+            Request::LocalFileExists { key } => Ok(Value::Bool(repo.local_file(&key).is_ok())),
+            Request::TrashFile { key } => {
+                self.change_worktree(session, |repo| repo.trash_file(&key))?;
+                Ok(Value::Null)
+            }
+            Request::ExternalDiff {
+                from,
+                to,
+                key,
+                old_key,
+            } => {
+                repo.external_diff(from.as_deref(), to.as_deref(), &key, old_key.as_deref())?;
                 Ok(Value::Null)
             }
             Request::OpenExternalEditor { key, line, editor } => {

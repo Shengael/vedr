@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { edgePath, layoutGraph, patchRows, xFor } from "../prototype/git-graph.mjs";
-import { ancestry, commitMenu, tipBranch } from "../prototype/commit-menu.mjs";
+import { ancestry, commitMenu, fileMenu, tipBranch } from "../prototype/commit-menu.mjs";
 import { activeBranchFolders, branchGroups, branchHints, groupCoLocatedRefs } from "../prototype/branch-tree.mjs";
 
 const commit = (id, parents) => ({ id, parents });
@@ -18,7 +18,7 @@ test("keeps the pinned first-parent lane through an interleaved merge", () => {
   assert.equal(output.nodes[1].merge, true);
   assert.notEqual(output.nodes[0].lane, 0);
   assert.ok(output.edges.some((edge) => edge.row === 1 && edge.end === 2 && edge.merge));
-  assert.ok(output.edges.some((edge) => edge.row === 0 && edge.end === 4 && edgePath(edge).endsWith("15 157.5")));
+  assert.ok(output.edges.some((edge) => edge.row === 0 && edge.end === 4 && edgePath(edge).endsWith("15 126")));
 });
 
 test("keeps the pin on the left when the tip precedes the loaded page", () => {
@@ -97,6 +97,11 @@ test("groups matching local and remote labels only within a single commit", () =
   assert.deepEqual(labels[0].remotes, ["origin/feat/a"]);
   assert.deepEqual(labels.map(({ name }) => name), ["feat/a", "upstream/feat/b", "v1"]);
   assert.deepEqual(groupCoLocatedRefs([local])[0].remotes, []);
+  const ordered = groupCoLocatedRefs([
+    { name: "v2", style: "tag" }, { name: "other", local: true, style: "" },
+    { name: "main", local: true, style: "pinned" }, local,
+  ]);
+  assert.deepEqual(ordered.map(({ name }) => name), ["feat/a", "main", "other", "v2"]);
 });
 
 test("hover follows first parents, including a pinned line from an older page", () => {
@@ -130,9 +135,22 @@ test("commit menu targets real tips and distinguishes active, remote, historical
   assert.ok(ahead.includes("checkout") && ahead.includes("delete-remote") && !ahead.includes("rename"));
   const head = actions(commits[1], main);
   assert.ok(head.includes("push") && head.includes("drop") && !head.includes("delete"));
+  const tag = actions(commits[1], { kind: "tag", name: "origin/release", target: "head" });
+  assert.ok(tag.includes("copy-tag") && tag.includes("detach"));
+  assert.ok(!tag.some(key => ["checkout", "pr", "copy-branch", "pin", "push", "rename", "delete"].includes(key)));
   const old = actions(commits[2]);
   assert.ok(old.includes("interactive") && old.includes("reset-hard") && !old.includes("solo"));
   assert.equal(ancestry(commits, "tip", "head").canAdvance, false);
   repo.branch = null;
   assert.ok(!actions(commits[0], remote).includes("merge"));
+});
+
+test("file menus distinguish committed versions from local files", () => {
+  const actions = (comparison, status, local, hasWorktree = true) =>
+    fileMenu(comparison, { status }, { local, hasWorktree, editor: "vscode" }).flat().map(item => item.action);
+  assert.deepEqual(actions({}, "D", false), ["history", "blame", "external-diff", "copy-path"]);
+  assert.deepEqual(actions({}, " ", false), ["history", "blame", "copy-path", "restore"]);
+  assert.deepEqual(actions({}, "M", false, false), ["history", "blame", "external-diff", "copy-path"]);
+  assert.deepEqual(actions({ wip: true }, "M", true), ["editor", "system", "finder", "copy-path", "textedit", "trash"]);
+  assert.deepEqual(actions({ stash: true }, "A", false), ["copy-path"]);
 });
