@@ -39,11 +39,12 @@ Ce document retrace la conception, les choix techniques effectifs et l’état d
 - **Prévisualisation de création MR/PR + templates** : [launchpad.rs](src-tauri/src/launchpad.rs) et [mr-pr.mjs](prototype/mr-pr.mjs).
 - **Fast-forward sans checkout (`git update-ref`), assistant `~/.ssh/config`, et commandes backend Pull multi-modes / Push `--force-with-lease`** : [branch_ops.rs](src-tauri/src/branch_ops.rs) et [identity.rs](src-tauri/src/identity.rs).
 
-### C. Choix techniques réels (vs propositions initiales)
-Afin de préserver un binaire léger, compilable hors ligne avec un cache Cargo complet (`CARGO_NET_OFFLINE=true` et `--locked`) et sans bundler frontend :
-- **Client HTTP forge** : `/usr/bin/curl` avec configuration/en-têtes transmis sur `stdin` (`--config -`) au lieu d’ajouter la crate `reqwest`.
-- **Trousseau macOS** : `/usr/bin/security -i` par `stdin` (secrets jamais exposés dans `argv`) avec backend fichier `0600` isolé en mode `test`.
-- **Terminal intégré** : POSIX `libc::openpty` en Rust ([terminal.rs](src-tauri/src/terminal.rs)) + rendu ANSI JavaScript sans bundler ([terminal.mjs](prototype/terminal.mjs)) au lieu de `portable-pty` + `xterm.js`.
+### C. Choix techniques
+
+- **API des forges.** [Le client HTTP](src-tauri/src/forge.rs) transmet les en-têtes à curl sur l’entrée standard. Les jetons restent hors des arguments de la commande.
+- **Secrets.** [Vedr](src-tauri/src/keychain.rs) utilise le Trousseau macOS, le Gestionnaire d’identification Windows ou Secret Service sous Linux. Les tests disposent d’un coffre temporaire isolé.
+- **Terminal intégré.** [Le terminal](src-tauri/src/terminal.rs) utilise `libc::openpty` sous Unix et `portable-pty` sous Windows. Le [rendu ANSI](prototype/terminal.mjs) reste en JavaScript sans bundler.
+- **Mises à jour.** Le [module natif](src-tauri/src/updates.rs) utilise le plugin Tauri pour vérifier la signature du paquet et la version demandée. Les dépendances sont verrouillées dans [Cargo.lock](src-tauri/Cargo.lock).
 
 ---
 
@@ -79,7 +80,7 @@ Afin de préserver un binaire léger, compilable hors ligne avec un cache Cargo 
 - Gestion complète des **Worktrees** (création, ouverture en onglet, verrouillage, suppression, prune) ([worktree_mgmt.rs](src-tauri/src/worktree_mgmt.rs)).
 - **Résolveur de conflits guidé** en dialogue modal (`1`/`2`/`3`/`4`, `Entrée`, binaires, *Continue / Skip / Abort*) + prédiction `git merge-tree` ([conflicts.rs](src-tauri/src/conflicts.rs), [conflicts.mjs](prototype/conflicts.mjs)).
 - Opérations branches UI (création, renommage, suppression via icône au survol ou menu contextuel `-d`/`-D`, glisser-déposer Merge/Rebase/Fast-forward, fast-forward sans checkout, Reset soft/mixed/hard, Revert) et Undo/Redo élargi (`branch_ops.rs`) ; Pull multi-modes et Push `--force-with-lease`/tags prêts côté backend Rust ([branch_ops.rs](src-tauri/src/branch_ops.rs)).
-- **Terminal PTY intégré** (`$SHELL`, fallback `/bin/zsh`), **Activity Logs** (opérations tracées) et modale **Hook Failed** sur commit ([terminal.rs](src-tauri/src/terminal.rs), [activity.rs](src-tauri/src/activity.rs)).
+- **Terminal PTY intégré**, **Activity Logs** (opérations tracées) et modale **Hook Failed** sur commit ([terminal.rs](src-tauri/src/terminal.rs), [activity.rs](src-tauri/src/activity.rs)).
 - Tests : [jalon4_workflow.rs](src-tauri/tests/jalon4_workflow.rs), [jalon4-ui.test.mjs](tests/jalon4-ui.test.mjs).
 
 ### ✅ Jalon 5 — Launchpad cross-dépôts, Workflow MR/PR & Finitions graphe
@@ -111,8 +112,13 @@ Afin de préserver un binaire léger, compilable hors ligne avec un cache Cargo 
 - **Fiabilité.** Les gestionnaires partagent une [écriture JSON atomique](src-tauri/src/persistence.rs). Les exceptions Rust pour les appels natifs sont localisées et documentées. Le [workflow macOS](.github/workflows/quality.yml) vérifie chaque push et chaque pull request. Les onglets ouverts synchronisent `HEAD`/références au `focus` et au changement d’onglet (`refreshIfChanged`), l’auto-fetch met à jour la session sans l’invalider et « Actualiser » récupère une session expirée ; *Repository Management* se charge en deux temps (loader squelette + métadonnées locales `.git` puis indicateurs via un seul `git status --porcelain=v2`) dans une grille 3 lignes dédiée hors vue dépôt qui empêche tout chevauchement avec `.status-bar` ; dans les vues Diff et Fichier, le padding de gouttière `.diff-row` est strictement limité aux enfants directs (`.diff-row > span, .diff-row > code`) afin d’éviter tout espace fantôme autour des tokens de coloration syntaxique `.tok-*` (couvert par [diff-viewer.test.mjs](tests/diff-viewer.test.mjs) et [jalon2-ui.test.mjs](tests/jalon2-ui.test.mjs)).
 - **Audit UI/UX & polish complet.** Cloisonnement strict de `.app-bar` et `.status-bar` par vue (`data-active-view`), colonnes de branches alignées à piste fixe et masquage automatique de `#welcome` dans le Hub, Launchpad restructuré sur 2 lignes alignées à `32 px` avec loader centré + cartes skeleton et libellés unifiés en français, unification Profils → Préférences (sidebar groupée/filtrable, onglets horizontaux dans Intégrations, sélection visuelle du mode et de la palette, réglages éditeur/diff/terminal/densité/auto-fetch réellement câblés), confirmations en 2 clics sur actions destructives et avertissement Push cross-branch, aperçu des blocs résolus dans le résolveur de conflits, terminal redimensionnable, modale de raccourcis (`⌘/`) et mise à niveau WCAG AA (contrastes CTA/bordures/avatars/placeholders, rôles `tablist`/`tab`, `:focus-within` et cibles `>= 24 px`).
 
-## 5. Pistes futures éventuelles (hors périmètre initial)
+## 5. Distribution en validation
+
+Les [paquets de validation](docs/developpement.md#obtenir-un-paquet-de-test) ciblent les Mac Apple Silicon et Intel, Windows x64 et Linux x64. Le [panneau des mises à jour](docs/guide.md#mettre-vedr-à-jour) permet de choisir une stable, une nightly ou une version antérieure dans une installation officielle.
+
+Avant la première publication, il reste à confirmer la parité sur les systèmes natifs, à vérifier le cycle complet de mise à jour avec redémarrage et à configurer les [clés de publication et la notarisation Apple](docs/developpement.md#avant-toute-publication).
+
+## 6. Pistes futures éventuelles (hors périmètre initial)
 
 - **Câblage UI de commandes backend déjà prêtes** : sélecteur de mode Pull (FF/Merge/Rebase) et options Push (`--force-with-lease`, `--tags`) dans le dialogue réseau et copie de liens de forge pour les tags et les MR/PR.
-- **Distribution publique macOS** : signature Developer ID et notarisation Apple (la signature actuelle est ad hoc pour usage local).
 - **Optimisations optionnelles** : notifications système macOS (actuellement volontairement limitées à la cloche in-app), support GitHub GraphQL si les quotas REST devenaient insuffisants, ou Cloud Patches / Teams façon GitKraken si le besoin apparaît.

@@ -1,7 +1,8 @@
 # Guide de Vedr
 
-[Accueil](../README.md) · [Installation et développement](developpement.md)
+[Accueil](../README.md) · [Installer Vedr](../README.md#installer-vedr) · [Développement](developpement.md)
 
+- [Mettre Vedr à jour et changer de version](#mettre-vedr-à-jour)
 - [Ouvrir des dépôts et utiliser le Launchpad](#multi-dépôts-onglets-et-launchpad)
 - [Explorer le graphe et comparer deux commits](#graphe-inspecteur-droit-et-diff-plein-écran)
 - [Lire les branches et les tags](#lire-les-branches-et-les-tags) · [Menus du graphe](#menus-du-graphe) · [Menu des fichiers](#menu-des-fichiers)
@@ -13,7 +14,9 @@
 
 ## Démarrage et chargement
 
-Après avoir [construit l’application](developpement.md#construire-et-vérifier), ouvrez **Vedr** pour utiliser vos données de production. **Vedr Dev** et **Vedr Debug** partagent un [environnement séparé](developpement.md#environnements-isolés).
+Après l’[installation](../README.md#installer-vedr), ouvrez **Vedr** pour retrouver vos données de production. **Vedr Dev** et **Vedr Debug** partagent un [environnement séparé](developpement.md#environnements-isolés).
+
+Le guide utilise les raccourcis macOS. Sous Windows et Linux, remplacez `⌘` par `Ctrl`. Par exemple, `Ctrl+O` ouvre un dépôt et `Ctrl+,` ouvre les préférences.
 
 Le « V » de Vedr apparaît pendant l’ouverture de la session. Si Vedr restaure plusieurs onglets, le compteur indique celui en cours de traitement. Vedr ignore les dépôts devenus indisponibles et affiche *Repository Management* si aucun onglet ne peut être restauré. L’écran de démarrage n’impose aucune durée minimale.
 
@@ -23,13 +26,36 @@ Les messages temporaires du dépôt disparaissent après 4,5 secondes. Le délai
 
 Avec **Réduire les animations** activé dans macOS, les indicateurs restent statiques et les vues changent sans transition.
 
+## Mettre Vedr à jour
+
+Ouvrez **Préférences → Mises à jour** pour voir la version installée et son canal. Le canal affiché dépend de la version installée. Changer la sélection filtre la liste sans lancer de téléchargement.
+
+**Vous voyez « Les mises à jour intégrées nécessitent une installation officielle de Vedr » ?** Si vous utilisez un paquet de test **Vedr Dev**, installez le paquet Dev plus récent. Si vous avez compilé Vedr sur Mac, [relancez le script dans le même mode](developpement.md#environnements-isolés) (`dev`, `debug` ou `prod`).
+
+### Passer de Stable à Nightly ou revenir en arrière
+
+Dans une installation officielle, Vedr consulte les publications à l’ouverture du panneau. Vous pouvez relancer la recherche avec **Vérifier**.
+
+1. Dans **Canal**, choisissez **Stable** ou **Nightly**. Une nightly peut être instable. Pour retrouver une stable après un essai, sélectionnez à nouveau **Stable**.
+2. Dans **Version**, choisissez le numéro voulu. Pour remonter plus loin dans le catalogue, utilisez **Versions précédentes**. **Notes de version** ouvre la publication correspondante dans votre navigateur.
+3. Enregistrez votre travail et terminez les commandes en cours dans les terminaux intégrés. Une stable et une nightly officielles partagent les mêmes données. Avant de revenir à une version antérieure, sauvegardez votre [dossier de configuration](developpement.md#environnements-isolés).
+4. Cliquez sur **Installer et redémarrer…**. Vérifiez les deux numéros dans la fenêtre de confirmation. Vous pouvez encore annuler.
+
+Vedr télécharge le paquet de votre système, vérifie sa signature et contrôle que la version signée correspond à votre choix. Le redémarrage ferme les terminaux intégrés. Après la relance, rouvrez **Mises à jour** pour vérifier la version installée.
+
+### Si la mise à jour ne démarre pas
+
+- **Le bouton est grisé.** Vérifiez si la version sélectionnée porte déjà la mention **installée**. Si la liste est vide, essayez **Versions précédentes** lorsque ce bouton est présent.
+- **Une opération est en cours.** Attendez la fin de l’opération dans Vedr, puis relancez l’installation.
+- **La signature ou la version est refusée.** Vedr conserve l’installation actuelle. Relancez la vérification et, si le problème persiste, signalez le numéro de version et le système concernés.
+
 ## Multi-dépôts, onglets et Launchpad
 
-- **Barre de titre intégrée & onglets.** La barre d’onglets intègre la barre macOS (`Overlay`) : glisser la barre pour déplacer la fenêtre, double-cliquer sur les zones libres pour zoomer/centrer sur tout l’écran. Chaque dépôt ou worktree s’ouvre dans son onglet dédié (icône distincte pour les worktrees, pastille WIP, glisser-déposer, flèches `←`/`→` au clavier, `⌘1`–`⌘9`, `⌘T` nouvel onglet / *Repository Management*, `⌘W` fermer l’onglet). La barre supérieure héberge aussi le badge `DEV` (hors prod), la cloche de notifications, les Préférences (`⌘,`), l’aide **Raccourcis clavier (`⌘/`)** et le sélecteur de profil. La barre d’actions dépôt (`.app-bar`) n’est affichée que dans la vue dépôt ; la barre de statut s’adapte à chaque vue.
-- **Sélecteur rapide & *Repository Management*.** Cliquer sur le nom du dépôt dans la barre ouvre un sélecteur filtrable listant uniquement les **dépôts principaux** (ouverts, récents, favoris, workspaces), dédupliqués avec coche `✓` sur le dépôt actif, en excluant les worktrees liés et en purgeant automatiquement les dossiers supprimés ; `⌘O` ouvre le sélecteur Finder natif. Le hub *Repository Management* (`+` ou `⌘T`) masque automatiquement le bandeau d’accueil dès qu’au moins un dépôt ou Workspace existe, affiche un état de chargement dédié (spinner + lignes squelettes) lors du premier accès, aligne les colonnes de branches à position fixe et regroupe *Dépôts ouverts*, *Favoris*, *Récents*, *Tous les dépôts* et les **Workspaces locaux**, avec recherche, compteurs `↑ / ↓`, résumé WIP et actions groupées (*Tout fetch*, *Tout pull (FF)*, *Fermer les onglets*, suppression de Workspace confirmée en 2 clics). Un chargement progressif en deux temps affiche d’abord les métadonnées locales `.git` sans lancer de sous-processus, puis un worker Rust borné (jusqu’à 8 workers, une seule commande `git status --porcelain=v2 --branch -z` par dépôt, cache 12 s, mise en pause hors focus) enrichit les indicateurs `↑ / ↓` et WIP.
+- **Barre de titre intégrée & onglets.** La barre d’onglets intègre la barre de titre sur macOS. Glissez une zone libre pour déplacer la fenêtre ou double-cliquez pour changer sa taille. Chaque dépôt ou worktree s’ouvre dans son onglet dédié (icône distincte pour les worktrees, pastille WIP, glisser-déposer, flèches `←`/`→` au clavier, `⌘1`–`⌘9`, `⌘T` nouvel onglet / *Repository Management*, `⌘W` fermer l’onglet). La barre supérieure héberge aussi le badge `DEV` en environnement de développement, la cloche de notifications, les Préférences (`⌘,`), l’aide **Raccourcis clavier (`⌘/`)** et le sélecteur de profil. La barre d’actions dépôt (`.app-bar`) n’est affichée que dans la vue dépôt ; la barre de statut s’adapte à chaque vue.
+- **Sélecteur rapide & *Repository Management*.** Cliquer sur le nom du dépôt dans la barre ouvre un sélecteur filtrable listant uniquement les **dépôts principaux** (ouverts, récents, favoris, workspaces), dédupliqués avec coche `✓` sur le dépôt actif, en excluant les worktrees liés et en purgeant automatiquement les dossiers supprimés ; `⌘O` ouvre le sélecteur de dossiers du système. Le hub *Repository Management* (`+` ou `⌘T`) masque automatiquement le bandeau d’accueil dès qu’au moins un dépôt ou Workspace existe, affiche un état de chargement dédié (spinner + lignes squelettes) lors du premier accès, aligne les colonnes de branches à position fixe et regroupe *Dépôts ouverts*, *Favoris*, *Récents*, *Tous les dépôts* et les **Workspaces locaux**, avec recherche, compteurs `↑ / ↓`, résumé WIP et actions groupées (*Tout fetch*, *Tout pull (FF)*, *Fermer les onglets*, suppression de Workspace confirmée en 2 clics). Un chargement progressif en deux temps affiche d’abord les métadonnées locales `.git` sans lancer de sous-processus, puis un worker Rust borné (jusqu’à 8 workers, une seule commande `git status --porcelain=v2 --branch -z` par dépôt, cache 12 s, mise en pause hors focus) enrichit les indicateurs `↑ / ↓` et WIP.
 - **Launchpad (onglet épinglé à gauche).** Tableau de triage cross-dépôts **GitLab + GitHub** avec état de chargement centré + cartes skeleton, en-tête à deux lignes (onglets sans retour à la ligne + filtres alignés à `32 px` avec bouton *Réinitialiser*) :
   - **Mes MR / PR** regroupées en 6 catégories actionnables (*Prêtes à merger* avec bouton **Merger** `merge`/`squash`/`rebase` protégé par confirmation en 2 clics, *CI en échec* avec accès **Logs CI**, *À relire*, *Sans relecteur*, *En attente de revue*, *Brouillons*).
-  - **Bouton Ouvrir** sur chaque MR/PR, Issue et Logs CI pour ouvrir directement la page dans le navigateur macOS par défaut (`/usr/bin/open`).
+  - **Bouton Ouvrir** sur chaque MR/PR, Issue et Logs CI pour ouvrir directement la page dans le navigateur par défaut.
   - **Projets suivis (Whitelist).** Onglet dédié **Projets suivis** et panneau Whitelist avec champ à liste déroulante dynamique filtrant **groupes** (ex. `affluences/affluences-services`, badge `GROUPE`) et **projets** (badge `PROJET`) pour voir les MR ouvertes sur les dépôts gérés même sans y être affecté. Ajout (1 requête ciblée) et suppression (locale immédiate) quasi instantanés.
   - **Notifications in-app.** Cloche dans la barre supérieure avec compteur de nouvelles MR et mises à jour (sans bruit au démarrage à froid), horodatage relatif et popover cliquable pour sauter à la MR concernée.
   - Onglets **Mes MR / PR**, **Projets suivis**, **WIPs** (tous les dépôts modifiés du Workspace actif), **Mes issues**, **Toutes** et **En pause**, avec filtres *Workspace*, *Forge*, *Labels* et recherche texte.
@@ -86,10 +112,10 @@ Dans l’inspecteur, faites un clic droit sur le fichier voulu en mode **Liste p
 | Commande | Version ou chemin utilisé |
 | --- | --- |
 | **Historique du fichier** ou **Blame du fichier** | Ouvre la vue correspondante à partir du commit consulté ou de **B** dans une comparaison A/B. Pour un fichier supprimé, Vedr utilise la version précédente (parent ou **A**). |
-| **Ouvrir dans un outil de diff externe** | Compare des copies temporaires des deux versions Git dans VS Code ou, à défaut, FileMerge (Xcode). Si **Tous** est activé, désactivez-le pour retrouver cette commande dans la liste des fichiers modifiés. |
+| **Ouvrir dans un outil de diff externe** | Compare des copies temporaires des deux versions Git dans VS Code. Sur macOS, Vedr peut aussi utiliser FileMerge (Xcode) si VS Code est absent. Si **Tous** est activé, désactivez-le pour retrouver cette commande dans la liste des fichiers modifiés. |
 | **Copier le chemin du fichier** | Copie le chemin absolu dans la copie de travail, ou le chemin relatif au dépôt si le dépôt est nu. |
-| Ouverture dans l’éditeur ou l’application par défaut, **Afficher dans le Finder** ou **Modifier dans TextEdit** | Cible le fichier local, même si vous consultez un ancien commit. Choisissez l’éditeur dans **Préférences → Outils externes → Éditeur externe**. |
-| **Placer dans la corbeille…** | Déplace le fichier local avec ses modifications dans la corbeille macOS. |
+| Ouverture dans l’éditeur ou l’application par défaut, **Afficher dans le dossier** ou **Modifier dans un éditeur de texte** | Cible le fichier local, même si vous consultez un ancien commit. Choisissez l’éditeur dans **Préférences → Outils externes → Éditeur externe**. |
+| **Placer dans la corbeille…** | Déplace le fichier local avec ses modifications dans la corbeille du système. |
 | **Restaurer depuis ce commit…** | Remplace le fichier de travail par la version du commit consulté, ou de **B** dans une comparaison A/B. Le fichier doit exister dans cette version. |
 
 La mise à la corbeille et la restauration demandent confirmation et laissent l’index intact.
@@ -128,7 +154,7 @@ Vedr prédit les conflits sans toucher au worktree via `git merge-tree --write-t
 La ligne **WIP · Modifications locales** apparaît au-dessus de `HEAD` (ou en tête avant le premier commit) dès que la copie de travail contient des changements. Elle liste **Indexés**, **Non indexés** et **Non suivis** ; un clic sur un fichier ouvre son diff en grand format.
 
 - **Indexation complète ou partielle.** Pour le fichier entier, utilisez **Indexer** ou **Désindexer**. Pour une sélection partielle, ouvrez **Diff → Split** sur un fichier texte compatible du WIP. Dans **Non indexés**, utilisez **Indexer le bloc** ou le **+** en marge de la ligne ajoutée ou supprimée. Dans **Indexés**, utilisez **Désindexer le bloc** ou le **−**. Les zones hachurées servent à aligner les deux versions. La vue **Fichier** montre une seule version.
-- **Restauration & poubelle.** **Restaurer le fichier** ramène un fichier non indexé à l’index ou un fichier indexé à `HEAD` (avec confirmation explicite et protection contre l’écrasement de fichiers non suivis ou ignorés). Dans le WIP, le bouton **Annuler les modifications suivies** (icône de corbeille) agit sur l’ensemble des fichiers suivis. Pour déplacer un seul fichier dans la corbeille macOS, utilisez le [menu du fichier](#menu-des-fichiers).
+- **Restauration & poubelle.** **Restaurer le fichier** ramène un fichier non indexé à l’index ou un fichier indexé à `HEAD` (avec confirmation explicite et protection contre l’écrasement de fichiers non suivis ou ignorés). Dans le WIP, le bouton **Annuler les modifications suivies** (icône de corbeille) agit sur l’ensemble des fichiers suivis. Pour déplacer un seul fichier dans la corbeille du système, utilisez le [menu du fichier](#menu-des-fichiers).
 - **Créer un commit.** Vérifie l’identité Git attendue pour le dépôt (bandeau d’alerte avant commit si divergence) et exécute les hooks configurés. En cas d’échec d’un hook de commit (`pre-commit`, `commit-msg`), la modale **Hook Failed** affiche la sortie complète du terminal avec choix *Annuler* ou *Ignorer (`--no-verify`)*.
 
 ### Stashs
@@ -166,7 +192,7 @@ Depuis **Opérations** au-dessus du graphe (sur une branche locale propre) :
 
 ### Choisir un thème
 
-Dans **Préférences → Apparence UI**, choisissez le mode **Système**, **Clair** ou **Sombre**. Les trois miniatures montrent le graphe dans la palette sélectionnée. **Système** suit les changements d’apparence de macOS.
+Dans **Préférences → Apparence UI**, choisissez le mode **Système**, **Clair** ou **Sombre**. Les trois miniatures montrent le graphe dans la palette sélectionnée. **Système** suit les changements d’apparence du système.
 
 Chaque carte présente les variantes claire et sombre d’une même palette. Choisissez **Vedr**, **Neutre**, **Chat**, **Bosquet**, **Océan**, **Braise** ou **Iris**. Le changement est immédiat et le choix est conservé au prochain lancement. Vedr sombre est utilisé à la première ouverture et en cas de préférence inconnue.
 
@@ -177,12 +203,12 @@ Les profils séparent les connexions aux forges dans Vedr. Changer de profil ne 
 Si **Tester** fonctionne dans **Intégrations** mais que **Pull** ou **Push** échoue, vérifiez aussi les accès Git du dépôt. Pour SSH, vérifiez la clé chargée dans l’agent et l’hôte connu. Pour HTTPS, vérifiez le gestionnaire d’identifiants Git. Gardez les jetons et mots de passe hors des URL.
 
 - **Identités Git & SSH.** Lit `~/.gitconfig` et `includeIf "gitdir:..."`, signale les écarts avant commit et génère les règles `includeIf` à la demande. L’assistant SSH affiche un aperçu exact avant toute écriture dans `~/.ssh/config`.
-- **Comptes GitLab & GitHub + Keychain.** Stockage exclusif des jetons dans le **Trousseau macOS** (`/usr/bin/security -i` par stdin, jamais dans `argv`). Connexion par **navigateur** (**GitLab OAuth 2.0 + PKCE** sur `http://127.0.0.1:41839/callback` avec rafraîchissement automatique du `refresh_token`, **GitHub Device Flow** sans secret client) ou par **Personal Access Token** (PAT). Les requêtes API passent par `/usr/bin/curl` sans dépendance à `gh`/`glab`.
+- **Comptes GitLab et GitHub.** Connectez-vous par navigateur (GitLab OAuth avec PKCE et retour sur `http://127.0.0.1:41839/callback`, ou GitHub Device Flow) ou avec un jeton personnel (PAT). Vedr conserve les jetons dans le Trousseau macOS, le Gestionnaire d’identification Windows ou un coffre compatible Secret Service sous Linux. Sur Linux, vérifiez que le coffre est disponible et déverrouillé dans votre session.
 - **Clonage & synchronisation.** Le modal **Cloner…** propose trois onglets (`URL`, `GitLab`, `GitHub` — les instances self-managed se sélectionnent via le compte associé), avec recherche dans les dépôts distants, **Shallow Clone** (`--depth`) et **Sparse Checkout**. **Fetch** met à jour les références de suivi ; **Pull** avance la branche par *fast-forward* dans l’interface ; **Push** publie la branche courante sans forçage avec option de suivi amont et bandeau d’avertissement ambre si la branche distante ciblée diffère de la branche locale *(les variantes backend `PullBranchMode` FF/Merge/Rebase et `PushBranchOptions` `--force-with-lease`/`--tags` dans `session.rs` → `pull_with_mode`/`push_with_options` dans `branch_ops.rs` ne sont pas encore exposées dans le dialogue réseau)*.
 
 ## Terminal intégré, Journal d’activité et outils avancés
 
-- **Terminal intégré.** Dock shell multi-onglets redimensionnable verticalement (`$SHELL`, fallback `/bin/zsh`) ancré sous le graphe (saisie par ligne avec `Ctrl+C` / `Ctrl+D`), ouvert directement dans le dossier du dépôt ou worktree actif via POSIX `libc::openpty`, avec rendu VT/ANSI enrichi (couleurs 16/256/TrueColor, séquences curseur et effacement, suppression des modes privés et de `ESC =`/`ESC >`, streaming UTF-8 incrémental préservant les caractères multi-octets entre deux lectures, redimensionnement PTY au `resize` de la fenêtre et polices Nerd Font en fallback ; hors modes TUI plein écran comme l’écran alternatif `?1049h`).
+- **Terminal intégré.** Le terminal s’ouvre sous le graphe dans le dépôt ou le worktree actif. Sous macOS et Linux, Vedr utilise `$SHELL` lorsqu’il désigne un fichier existant, sinon `/bin/zsh` sur Mac et `/bin/bash` sur Linux. Sous Windows, Vedr lance PowerShell. Vous pouvez ouvrir plusieurs onglets, redimensionner le panneau et saisir des commandes ligne par ligne. Le terminal prend en charge les couleurs ANSI, `Ctrl+C` et `Ctrl+D`. Pour les interfaces en plein écran, utilisez un terminal externe.
 - **Journal d’activité (`Journal`).** Journal consultable et filtrable des opérations Git tracées (`branch_ops`, `conflicts`, `worktree_mgmt`, `launchpad`, `advanced_git`), affichant la commande exécutée, son horodatage, sa durée, son statut et sa sortie dépliable.
 - **MR / PR & Issues dans le dépôt.** Sections dédiées dans le panneau gauche, badge `!N`/`#N` près du message de commit, création de MR/PR avec [détection du premier modèle disponible dans le dépôt ouvert](../src-tauri/src/launchpad.rs) et prévisualisation `merge-tree`, **View changes** pour ouvrir la comparaison A/B dans le mode courant (Split par défaut), *Start branch from issue* et copie du lien d’un commit depuis **Lien Forge** ou du lien d’une branche distante depuis les [menus du graphe](#menus-du-graphe).
 - **Outils avancés.** Recherche dans le contenu des diffs (`git log -S` / `-G`), assistant `git bisect`, gestion **Git LFS** (`lfs pull`) et **Sous-modules** (`init` / `update`).
