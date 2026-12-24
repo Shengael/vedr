@@ -57,6 +57,7 @@ export interface Comparison {
 }
 export interface CommitDetails extends Commit {
   authorEmail: string;
+  authorTimestamp: number;
   body: string;
 }
 export interface FileContent {

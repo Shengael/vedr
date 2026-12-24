@@ -47,17 +47,8 @@ pub fn search_diff_content(
     } else {
         format!("-S{q}")
     };
-    let (entry, stdout) = run_git_logged(
-        root,
-        &[
-            "log",
-            "-n",
-            &max_n,
-            "--format=%H%x00%P%x00%an%x00%at%x00%s",
-            &flag,
-        ],
-        &[],
-    )?;
+    let (entry, stdout) =
+        run_git_logged(root, &["log", "-n", &max_n, crate::LOG_FORMAT, &flag], &[])?;
     if !entry.ok {
         return Err(entry.stderr.trim().to_owned());
     }

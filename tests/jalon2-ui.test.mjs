@@ -149,7 +149,7 @@ test("Jalon 2: 3-column right inspector, Path/Tree/All files, Central Split Diff
   git(repo, "add", ".");
   git(repo, "commit", "-m", "Base commit\n\nBody explaining base design.");
   await writeFile(path.join(repo, "src/auth/session.ts"), "export const sessionTimeout = 30;\nexport const retries = 3;\nexport const extraFlag = operatorScope.isUnattached(operatorRoles);\n");
-  git(repo, "commit", "-am", "Reduce timeout and add flag\n\nDetailed change notes here.");
+  git(repo, "commit", "--date=2020-01-02T12:00:00", "-am", "Reduce timeout and add flag\n\nDetailed change notes here.");
 
   let browser;
   try {
@@ -161,6 +161,13 @@ test("Jalon 2: 3-column right inspector, Path/Tree/All files, Central Split Diff
     // Click latest commit -> right inspector opens with commit body & Path/Tree controls
     await browser.evaluate("[...document.querySelectorAll('[data-commit]')].find(el => el.textContent.includes('Reduce timeout')).click()");
     await browser.wait("document.querySelector('.inspector-commit-body')?.textContent.includes('Detailed change notes')", "Right inspector displays commit body");
+    const dates = await browser.evaluate(`(() => {
+      const row = [...document.querySelectorAll('[data-commit]')].find((el) => el.textContent.includes('Reduce timeout'));
+      return { graph: row.querySelector('.col-date').textContent, inspector: document.querySelector('.inspector-commit-sub').textContent };
+    })()`);
+    assert.doesNotMatch(dates.graph, /^2 janv\./, "The graph shows the commit date it is sorted by");
+    assert.ok(dates.inspector.includes(dates.graph), "The inspector shows the same date as the graph");
+    assert.match(dates.inspector, /Écrit le 2 janv\./, "The inspector also shows a diverging author date");
 
     // Toggle Tree view and View All Files
     await browser.evaluate("document.querySelector('[data-file-view=\"tree\"]').click()");
@@ -223,6 +230,8 @@ test("Jalon 2: 3-column right inspector, Path/Tree/All files, Central Split Diff
     // Select Base commit -> graph stays visible with clean file list, single click on a file opens Central Diff!
     await browser.evaluate("[...document.querySelectorAll('[data-commit]')].find(el => el.textContent.includes('Base commit')).click()");
     await browser.wait("[...document.querySelectorAll('[data-file]')].some(el => el.textContent.includes('session.ts'))", "Base commit files listed in right inspector");
+    await browser.wait("document.querySelector('.inspector-commit-body')?.textContent.includes('Body explaining')", "Base commit details loaded");
+    assert.ok(await browser.evaluate("!document.querySelector('.inspector-commit-sub').textContent.includes('Écrit le')"), "Matching dates are shown once");
     assert.ok(await browser.evaluate("document.querySelector('#central-diff-view').hidden === true && document.querySelector('#graph').hidden === false"), "Selecting a commit keeps the graph visible");
     await browser.evaluate("[...document.querySelectorAll('[data-file]')].find(el => el.textContent.includes('session.ts')).click()");
     await browser.wait("document.querySelector('#central-diff-view:not([hidden])') !== null && document.querySelector('[data-action=\"restore-commit-file\"]:enabled') !== null", "Single click on file opens full-width central diff and enables Restore");

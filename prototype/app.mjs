@@ -2809,13 +2809,16 @@ function renderInspector() {
     const d = state.commitDetails;
     const author = d?.author || state.commit.author || "";
     const email = d?.authorEmail ? " <" + d.authorEmail + ">" : "";
+    const committed = formatDate(d?.timestamp ?? state.commit.timestamp);
+    const authored = d ? formatDate(d.authorTimestamp) : committed;
     const body = d?.body ? '<pre class="inspector-commit-body">' + esc(d.body) + '</pre>' : "";
     const parents = (d?.parents || state.commit.parents || []).map((pid) =>
       '<button type="button" class="inspector-parent-link" data-jump="' + esc(pid) + '" title="Aller au parent ' + esc(pid) + '">Parent ' + shortId(pid) + '</button>'
     ).join("");
     return '<div class="inspector-commit-meta">' + body +
-      '<div class="inspector-commit-sub"><span>' + esc(author + email) + '</span><span>' +
-      formatDate(d?.timestamp ?? state.commit.timestamp) + '</span>' + parents + '</div></div>';
+      '<div class="inspector-commit-sub"><span>' + esc(author + email) + '</span><span title="Date du commit">' +
+      committed + '</span>' + (authored === committed ? "" : '<span title="Date d’auteur, conservée par un rebase ou un amend">Écrit le ' +
+      authored + '</span>') + parents + '</div></div>';
   })() : "";
   const squashRangeBtn = state.range?.length === 2 && !wip && !stash && state.repo?.hasWorktree && state.repo.branch
     ? '<button class="button" data-action="squash-range" title="Fusionner (squash) les commits de cette plage">Squash…</button>'

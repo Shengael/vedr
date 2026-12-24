@@ -2939,6 +2939,56 @@ fn pages_commits_in_date_order_without_hoisting_old_ancestors_above_newer_branch
 }
 
 #[test]
+fn rebased_commits_show_the_commit_date_that_orders_the_graph() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    git(root, &["init", "-b", "main"]);
+    git(root, &["config", "user.name", "Camille Test"]);
+    git(root, &["config", "user.email", "camille@example.invalid"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    let commit_at = |subject: &str, authored: i64, committed: i64| {
+        let output = Command::new("/usr/bin/git")
+            .current_dir(root)
+            .env("GIT_AUTHOR_DATE", format!("{authored} +0000"))
+            .env("GIT_COMMITTER_DATE", format!("{committed} +0000"))
+            .args(["commit", "--allow-empty", "-m", subject])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        git(root, &["rev-parse", "HEAD"])
+    };
+    const DAY: i64 = 86_400;
+    let base = 1_700_000_000;
+    // A rebase keeps the author date and renews the commit date.
+    commit_at("release", base + 16 * DAY, base + 16 * DAY);
+    let rebased = commit_at("rebased fix", base + 9 * DAY, base + 22 * DAY);
+    git(root, &["switch", "-c", "feature"]);
+    commit_at("rebased feature", base + 11 * DAY, base + 24 * DAY);
+    git(root, &["switch", "main"]);
+    commit_at("next release", base + 23 * DAY, base + 23 * DAY);
+
+    let repo = Repository::open(root).unwrap();
+    let rows: Vec<_> = repo
+        .page(0, 50)
+        .unwrap()
+        .commits
+        .into_iter()
+        .map(|commit| (commit.subject, (commit.timestamp - base) / DAY))
+        .collect();
+    let expected = [
+        ("rebased feature", 24),
+        ("next release", 23),
+        ("rebased fix", 22),
+        ("release", 16),
+    ];
+    assert_eq!(rows, expected.map(|(subject, day)| (subject.into(), day)));
+
+    let details = repo.commit_details(&rebased).unwrap();
+    assert_eq!(details.timestamp, base + 22 * DAY);
+    assert_eq!(details.author_timestamp, base + 9 * DAY);
+}
+
+#[test]
 fn menu_tags_detached_checkout_and_patch_use_the_requested_commit() {
     let source = fixture();
     let root = source.path();

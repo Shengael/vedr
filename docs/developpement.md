@@ -157,7 +157,7 @@ Pour exécuter la suite complète sur macOS, lancez [`./scripts/quality.sh`](../
 
 - **Tauri 2 sans bundler frontend.** WKWebView, WebView2 et WebKitGTK chargent directement HTML, CSS, modules ES JavaScript et polices locales sous CSP stricte (`src-tauri/tauri.conf.json`).
 - **Rust et outils système.** [platform.rs](../src-tauri/src/platform.rs) sélectionne Git et curl. Les arguments Git sont séparés et les en-têtes HTTP passent sur stdin. Le terminal utilise `libc::openpty` sous Unix et `portable-pty` sous Windows.
-- **Chargement à la demande.** Pagination par 200 commits en ordre chronologique topologique (`git log --date-order`, sans jamais afficher un parent avant ses enfants ni remonter d’anciens ancêtres devant des branches plus récentes), rendu virtualisé des lignes, mise en cache bornée des indicateurs multi-dépôts et garde-fou à 8 Mio par fichier Git.
+- **Chargement à la demande.** Pagination par 200 commits en ordre chronologique topologique (`git log --date-order`, sans jamais afficher un parent avant ses enfants ni remonter d’anciens ancêtres devant des branches plus récentes), rendu virtualisé des lignes, mise en cache bornée des indicateurs multi-dépôts et garde-fou à 8 Mio par fichier Git. Le graphe affiche la date de commit (`%ct`), sur laquelle Git trie, et réserve la date d’auteur (`%at`) à l’inspecteur.
 
 ### Points d’entrée du code
 

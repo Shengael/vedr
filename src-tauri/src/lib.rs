@@ -28,7 +28,8 @@ pub mod workspace;
 pub mod worktree;
 pub mod worktree_mgmt;
 
-const LOG_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%at%x00%s";
+// %ct is the date Git sorts by. A rebase or an amend leaves %at (author date) behind.
+const LOG_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%ct%x00%s";
 const PAGE_LIMIT: usize = 300;
 const OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 
@@ -123,6 +124,7 @@ pub struct CommitDetails {
     pub author: String,
     pub author_email: String,
     pub timestamp: i64,
+    pub author_timestamp: i64,
     pub subject: String,
     pub body: String,
 }
@@ -557,31 +559,34 @@ impl Repository {
             &[
                 "log",
                 "-1",
-                "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%s%x00%b",
+                "--format=%H%x00%P%x00%an%x00%ae%x00%ct%x00%at%x00%s%x00%b",
                 id,
                 "--",
             ],
             &[],
         )?;
         let fields: Vec<&[u8]> = data.split(|byte| *byte == 0).collect();
-        if fields.len() < 7 {
+        if fields.len() < 8 {
             return Err("Détails du commit illisibles.".into());
         }
         let parents = text(fields[1])
             .split_whitespace()
             .map(str::to_owned)
             .collect();
-        let timestamp = text(fields[4])
-            .parse::<i64>()
-            .map_err(|_| "Horodatage Git illisible.".to_owned())?;
+        let date = |field: &[u8]| {
+            text(field)
+                .parse::<i64>()
+                .map_err(|_| "Horodatage Git illisible.".to_owned())
+        };
         Ok(CommitDetails {
             id: text(fields[0]),
             parents,
             author: text(fields[2]),
             author_email: text(fields[3]),
-            timestamp,
-            subject: text(fields[5]),
-            body: String::from_utf8_lossy(fields[6]).trim().to_owned(),
+            timestamp: date(fields[4])?,
+            author_timestamp: date(fields[5])?,
+            subject: text(fields[6]),
+            body: String::from_utf8_lossy(fields[7]).trim().to_owned(),
         })
     }
 

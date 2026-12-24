@@ -5,7 +5,7 @@
 - [Mettre Vedr à jour et changer de version](#mettre-vedr-à-jour)
 - [Ouvrir des dépôts et utiliser le Launchpad](#multi-dépôts-onglets-et-launchpad)
 - [Explorer le graphe et comparer deux commits](#graphe-inspecteur-droit-et-diff-plein-écran)
-- [Lire les branches et les tags](#lire-les-branches-et-les-tags) · [Menus du graphe](#menus-du-graphe) · [Menu des fichiers](#menu-des-fichiers)
+- [Lire les branches et les tags](#lire-les-branches-et-les-tags) · [Lire les dates](#lire-les-dates) · [Menus du graphe](#menus-du-graphe) · [Menu des fichiers](#menu-des-fichiers)
 - [Gérer les branches, les worktrees et les conflits](#branches-worktrees-et-conflits)
 - [Indexer les modifications et gérer les stashs](#examiner-les-modifications-locales)
 - [Réécrire l’historique](#réécrire-lhistorique-et-squash)
@@ -65,7 +65,7 @@ Vedr télécharge le paquet de votre système, vérifie sa signature et contrôl
 `⌘R` (**Actualiser**) relit les références locales à la demande (avec réouverture automatique si la session a expiré). Au retour dans la fenêtre (`focus`) ou lors du retour sur un onglet déjà ouvert, Vedr vérifie automatiquement les changements externes sur `HEAD` et les références (`refreshIfChanged`), met à jour le graphe, le WIP et les stashs, et conserve une session toujours valide lors de l’auto-fetch en arrière-plan. [Voir la démo statique](../prototype/index.html) (`transit-api`) ; l’application réelle charge [app.html](../prototype/app.html).
 
 1. **Rechercher (`⌘F`).** Recherche un sujet de commit, un auteur ou un SHA au-delà de la page chargée (`Entrée` suivant, `Maj + Entrée` précédent, jusqu’aux 200 premières correspondances dans le périmètre actif). Lorsque le diff plein écran est ouvert, `⌘F` cible la recherche intra-diff.
-2. **Inspecteur droit & Diff central plein écran.** Cliquer sur un commit garde le graphe visible au centre et affiche à droite les métadonnées (message complet, auteur, date, parents, actions *Lien Forge*, *Revert*, *Reset…*) et la **liste des fichiers modifiés**. Les boutons **Liste par chemin** et **Arborescence** changent la présentation. **Tous** affiche tous les fichiers du commit. **Un simple clic sur n’importe quel fichier** ouvre immédiatement le **Diff central plein écran** dans le mode courant (**Split** par défaut), replie le panneau gauche en rail d’icônes de 40 px et conserve la liste des fichiers à droite pour enchaîner la revue. Cliquer sur **`×`** ou appuyer sur `Échap` ramène au graphe à la même position de scroll.
+2. **Inspecteur droit & Diff central plein écran.** Cliquer sur un commit garde le graphe visible au centre et affiche à droite les métadonnées (message complet, auteur, [dates](#lire-les-dates), parents, actions *Lien Forge*, *Revert*, *Reset…*) et la **liste des fichiers modifiés**. Les boutons **Liste par chemin** et **Arborescence** changent la présentation. **Tous** affiche tous les fichiers du commit. **Un simple clic sur n’importe quel fichier** ouvre immédiatement le **Diff central plein écran** dans le mode courant (**Split** par défaut), replie le panneau gauche en rail d’icônes de 40 px et conserve la liste des fichiers à droite pour enchaîner la revue. Cliquer sur **`×`** ou appuyer sur `Échap` ramène au graphe à la même position de scroll.
 3. **Outils du diff.** Sous **Diff**, choisissez **Split**, **Inline** ou **Hunk**. Le choix reste actif quand vous passez au fichier suivant. Pour régler le mode initial, ouvrez **Préférences → Éditeur & Diff → Mode Diff par défaut**. La vue **Fichier** affiche le contenu complet. Utilisez `⌥↑` et `⌥↓` pour parcourir les blocs, ou `⌘F` pour chercher dans le diff. Pour les fichiers texte, Vedr colore la syntaxe, met en évidence les changements mot à mot et propose **Sans espaces**, l’expansion du contexte (+20 lignes ou fichier complet) et le retour à la ligne (*Word wrap*). Les images se comparent côte à côte, par glissement ou par superposition. **Éditer** ouvre l’éditeur externe. **Restaurer depuis ce commit** permet de récupérer une ancienne version.
 4. **Comparer A/B, Historique & Blame.** Sélectionner `A`, puis **Comparer A/B** et `B` (ou `Maj + clic` sur `B`). Un merge seul propose un sélecteur de parent. Dans le diff central, ouvrir **Historique** (`--follow`, 200 commits) ou **Blame** (1 500 lignes) ; cliquer sur une ligne révèle son commit dans le graphe, puis **Retour à la comparaison** restaure la comparaison, le fichier et la position dans le graphe.
 
@@ -83,6 +83,14 @@ Supposons que `test` soit votre branche active et que `main`, `origin/main` et l
 Sur une ligne sans étiquette, le survol ou le focus clavier peut faire apparaître un **nom atténué**. Vedr suit les premiers parents depuis les références connues et privilégie la branche épinglée, puis la branche active. Un commit peut appartenir à plusieurs branches. Cette suggestion laisse le menu du commit inchangé.
 
 Dans le graphe, `↑`, `↓`, `Début` et `Fin` déplacent le focus. Le séparateur vertical de l’inspecteur droit se redimensionne à la souris ou avec `←`/`→`.
+
+### Lire les dates
+
+La colonne **Date** affiche la **date de commit**, celle que Git utilise pour ordonner le graphe. L’historique d’un fichier affiche la même date.
+
+Un rebase ou un amend renouvelle cette date et conserve la **date d’auteur**, celle de l’écriture initiale. Quand les deux diffèrent, l’inspecteur ajoute **Écrit le …** à côté de la date de commit. Par exemple, un commit écrit le 9 décembre et rebasé le 22 apparaît au 22 dans le graphe, avec **Écrit le 9 déc.** dans l’inspecteur.
+
+Un commit reste toujours au-dessus de ses parents. Si l’horloge d’une machine était déréglée, une date peut donc sembler hors de l’ordre.
 
 ### Menus du graphe
 

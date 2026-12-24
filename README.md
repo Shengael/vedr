@@ -44,5 +44,5 @@ Pour comparer deux commits, ouvrez un dépôt avec `⌘O`, cliquez sur le premie
 
 ## Documentation
 
-- [Guide d’utilisation](docs/guide.md) · [Branches et tags](docs/guide.md#lire-les-branches-et-les-tags) · [Menu des fichiers](docs/guide.md#menu-des-fichiers)
+- [Guide d’utilisation](docs/guide.md) · [Branches et tags](docs/guide.md#lire-les-branches-et-les-tags) · [Dates des commits](docs/guide.md#lire-les-dates) · [Menu des fichiers](docs/guide.md#menu-des-fichiers)
 - [Développement et tests](docs/developpement.md) · [Plan de route](ROADMAP.md)
