@@ -6,7 +6,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::OsStrExt;
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -235,7 +234,7 @@ impl Repository {
         let index = self.indexed_paths(&paths)?;
         if let Some(path) = untracked
             .iter()
-            .find(|path| index.contains(path.as_bytes()))
+            .find(|path| index.contains(path.as_encoded_bytes()))
         {
             return Err(format!(
                 "« {} » est désormais suivi. Sa version non suivie dans le stash ne peut pas être réappliquée ici.",
@@ -244,7 +243,7 @@ impl Repository {
         }
         let missing = paths
             .iter()
-            .filter(|path| !index.contains(path.as_bytes()))
+            .filter(|path| !index.contains(path.as_encoded_bytes()))
             .cloned()
             .collect();
         protect_untracked(&self.root, &paths, &missing)

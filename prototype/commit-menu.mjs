@@ -35,11 +35,11 @@ export function fileMenu(comparison, file, { local, hasWorktree, editor }) {
   if (local) {
     const name = editor === "cursor" ? "Cursor" : editor === "zed" ? "Zed" : "VS Code";
     if (editor !== "system") open.push(item("editor", "Ouvrir dans " + name));
-    open.push(item("system", "Ouvrir avec l’application par défaut"), item("finder", "Afficher dans le Finder"));
+    open.push(item("system", "Ouvrir avec l’application par défaut"), item("finder", "Afficher dans le dossier"));
   }
   if (open.length) groups.push(open);
   groups.push([item("copy-path", "Copier le chemin du fichier")]);
-  if (local) groups.push([item("textedit", "Modifier dans TextEdit"), item("trash", "Placer dans la corbeille…")]);
+  if (local) groups.push([item("textedit", "Modifier dans un éditeur de texte"), item("trash", "Placer dans la corbeille…")]);
   if (committed && hasWorktree && file.status !== "D") {
     groups.push([item("restore", "Restaurer depuis ce commit…")]);
   }

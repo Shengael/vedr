@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
@@ -102,7 +102,7 @@ impl Repository {
         // NUL-delimited input preserves arbitrary Git path bytes and avoids argv limits.
         let mut input = Vec::new();
         for path in paths {
-            input.extend_from_slice(path.as_bytes());
+            input.extend_from_slice(path.as_encoded_bytes());
             input.push(0);
         }
         cmd.args(["--pathspec-from-file=-", "--pathspec-file-nul"]);
@@ -207,7 +207,7 @@ impl Repository {
             .filter(|entry| !entry.is_empty())
         {
             let (header, name) = split_git_entry(entry).ok_or("Entrée de l’index illisible.")?;
-            if name != path.as_bytes() {
+            if name != path.as_encoded_bytes() {
                 return Err(nested.into());
             }
             gitlink = header.starts_with(b"160000 ");
@@ -217,7 +217,7 @@ impl Repository {
             .skip(1)
             .filter(|p| !p.as_os_str().is_empty())
         {
-            let parent_key = path_key(parent.as_os_str().as_bytes());
+            let parent_key = path_key(parent.as_os_str().as_encoded_bytes());
             if files.iter().any(|entry| {
                 entry.file.key == parent_key
                     && if base.is_some() {
@@ -274,7 +274,7 @@ impl Repository {
         // A pathspec can select a directory. Only a blob at the exact path is restorable.
         if !split_git_entry(&tree_entry).is_some_and(|(header, name)| {
             header.split(|byte| *byte == b' ').nth(1) == Some(b"blob")
-                && name.strip_suffix(&[0]) == Some(path.as_bytes())
+                && name.strip_suffix(&[0]) == Some(path.as_encoded_bytes())
         }) {
             return Err("Ce stash ne contient pas de version restaurable de ce fichier.".into());
         }
@@ -291,7 +291,7 @@ impl Repository {
         if index.is_empty() {
             missing.insert(path.clone());
         } else if !split_git_entry(&index).is_some_and(|(header, name)| {
-            header.ends_with(b" 0") && name.strip_suffix(&[0]) == Some(path.as_bytes())
+            header.ends_with(b" 0") && name.strip_suffix(&[0]) == Some(path.as_encoded_bytes())
         }) {
             return Err(
                 "Un conflit ou un dossier suivi bloque la restauration de ce fichier.".into(),
@@ -746,7 +746,7 @@ impl<'a> Worktree<'a> {
         let Some(tab) = entry.iter().position(|byte| *byte == b'\t') else {
             return Ok(None);
         };
-        if entry.get(tab + 1..) != Some(&[path.as_os_str().as_bytes(), &[0]].concat()) {
+        if entry.get(tab + 1..) != Some(&[path.as_os_str().as_encoded_bytes(), &[0]].concat()) {
             return Ok(None);
         }
         let header = text(&entry[..tab]);
@@ -760,9 +760,12 @@ impl<'a> Worktree<'a> {
             .path()
             .join(path.file_name().ok_or("Chemin de fichier invalide.")?);
         if *mode == "120000" {
-            symlink(OsStr::from_bytes(&bytes), &old).map_err(|error| error.to_string())?;
+            #[cfg(windows)]
+            use std::os::windows::fs::symlink_file as symlink;
+            symlink(crate::platform::git_path(&bytes)?, &old).map_err(|error| error.to_string())?;
         } else {
             fs::write(&old, bytes).map_err(|error| error.to_string())?;
+            #[cfg(unix)]
             if *mode == "100755" {
                 fs::set_permissions(&old, fs::Permissions::from_mode(0o755))
                     .map_err(|error| error.to_string())?;

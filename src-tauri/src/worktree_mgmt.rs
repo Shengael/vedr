@@ -1,7 +1,5 @@
 use crate::activity::run_git_logged;
 use serde::Serialize;
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize)]
@@ -38,7 +36,10 @@ pub fn parse_porcelain_z(bytes: &[u8]) -> Vec<WorktreeEntry> {
         let Some(path_bytes) = first.strip_prefix(b"worktree ") else {
             continue;
         };
-        let path_buf = PathBuf::from(OsString::from_vec(path_bytes.to_vec()));
+        let Ok(path) = crate::platform::git_path(path_bytes) else {
+            continue;
+        };
+        let path_buf = PathBuf::from(path);
         let path_str = path_buf.to_string_lossy().into_owned();
         let name = path_buf
             .file_name()

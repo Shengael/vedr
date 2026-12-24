@@ -1,5 +1,3 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
 use tauri::menu::{Menu, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
@@ -173,19 +171,28 @@ fn parse_menu_id(id: &str) -> Option<(&str, u64, &str, u64)> {
 
 #[tauri::command]
 pub async fn copy_to_clipboard(text: String) -> Result<(), String> {
-    let mut child = Command::new("/usr/bin/pbcopy")
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    let mut input = child.stdin.take().ok_or("Presse-papiers indisponible.")?;
-    let written = input.write_all(text.as_bytes());
-    drop(input);
-    let status = child.wait().map_err(|error| error.to_string())?;
-    written.map_err(|error| error.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Copie impossible.".into())
+    #[cfg(not(target_os = "macos"))]
+    {
+        vedr::platform::copy_text(&text)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("/usr/bin/pbcopy")
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        let mut input = child.stdin.take().ok_or("Presse-papiers indisponible.")?;
+        let written = input.write_all(text.as_bytes());
+        drop(input);
+        let status = child.wait().map_err(|error| error.to_string())?;
+        written.map_err(|error| error.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("Copie impossible.".into())
+        }
     }
 }
 

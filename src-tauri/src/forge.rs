@@ -4,7 +4,7 @@ use crate::profiles::{AuthMode, ForgeAccount, ForgeKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
@@ -270,13 +270,22 @@ pub fn match_remote_to_forge<'a>(
     Some((account, path))
 }
 
+pub fn vedr_releases(page: u32) -> Result<Value, String> {
+    http_json(
+        "GET",
+        &format!("https://api.github.com/repos/Shengael/vedr/releases?per_page=100&page={page}"),
+        &[("User-Agent", "Vedr".into())],
+        None,
+    )
+}
+
 fn http_json(
     method: &str,
     url: &str,
     headers: &[(&str, String)],
     body: Option<&Value>,
 ) -> Result<Value, String> {
-    let mut child = Command::new("/usr/bin/curl")
+    let mut child = crate::platform::curl()
         .args([
             "--silent",
             "--show-error",

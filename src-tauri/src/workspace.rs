@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -256,23 +255,21 @@ pub fn config_dir() -> Option<PathBuf> {
         AppEnv::Test => {
             Some(std::env::temp_dir().join(format!("vedr-test-state-{}", std::process::id())))
         }
-        AppEnv::Dev => {
-            let home = std::env::var_os("HOME")?;
-            Some(
-                PathBuf::from(home)
-                    .join("Library")
-                    .join("Application Support")
-                    .join("app.vedr.client.dev"),
-            )
-        }
-        AppEnv::Prod => {
-            let home = std::env::var_os("HOME")?;
-            Some(
-                PathBuf::from(home)
-                    .join("Library")
-                    .join("Application Support")
-                    .join("app.vedr.client"),
-            )
+        env => {
+            #[cfg(target_os = "macos")]
+            let base = std::env::home_dir()?.join("Library/Application Support");
+            #[cfg(windows)]
+            let base = PathBuf::from(std::env::var_os("APPDATA")?);
+            #[cfg(target_os = "linux")]
+            let base = std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .or_else(|| Some(std::env::home_dir()?.join(".config")))?;
+            Some(base.join(if env == AppEnv::Dev {
+                "app.vedr.client.dev"
+            } else {
+                "app.vedr.client"
+            }))
         }
     }
 }
@@ -1107,7 +1104,7 @@ pub fn detect_worktree_info(root: &Path) -> (bool, Option<String>) {
             return (true, main);
         }
     }
-    let output = Command::new("/usr/bin/git")
+    let output = crate::platform::git()
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
@@ -1273,7 +1270,7 @@ pub fn extract_remote_group(remote_url: &str) -> Option<String> {
 }
 
 fn git_quick(root: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("/usr/bin/git")
+    let output = crate::platform::git()
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -1300,7 +1297,7 @@ pub fn inspect_repo_summary(
 
     if include_wip
         && !summary.is_bare
-        && let Ok(output) = Command::new("/usr/bin/git")
+        && let Ok(output) = crate::platform::git()
             .current_dir(path)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")

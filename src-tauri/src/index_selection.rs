@@ -1,9 +1,8 @@
 use super::{WipArea, WipFile, Worktree};
 use crate::{Repository, Result, command, decode_path, run, run_command, text, valid_id};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 const STALE: &str = "Le diff a changé. Vérifiez le diff actualisé avant de réessayer.";
@@ -145,7 +144,7 @@ impl IndexLock {
         let path = raw
             .strip_suffix(b"\n")
             .ok_or("Chemin de l’index Git illisible.")?;
-        let target = PathBuf::from(OsStr::from_bytes(path));
+        let target = PathBuf::from(crate::platform::git_path(path)?);
         let mut lock_path = target.as_os_str().to_owned();
         lock_path.push(".lock");
         let lock_path = PathBuf::from(lock_path);

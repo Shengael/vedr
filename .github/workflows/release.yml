@@ -1,0 +1,135 @@
+name: Vedr distribution
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  schedule:
+    - cron: '17 2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    if: github.event_name != 'workflow_dispatch' && vars.VEDR_PARITY_APPROVED == 'true'
+    uses: ./.github/workflows/quality.yml
+
+  package:
+    # Manual runs only produce isolated Dev packages. Public releases require parity approval.
+    if: github.event_name == 'workflow_dispatch' || vars.VEDR_PARITY_APPROVED == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: darwin-aarch64
+          - os: macos-latest
+            target: darwin-x86_64
+          - os: windows-latest
+            target: windows-x86_64
+          - os: ubuntu-24.04
+            target: linux-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: node scripts/release.mjs version
+      - run: node --test tests/release.test.mjs
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev xdg-utils xvfb xauth xdotool
+      - if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --bin vedr
+        env:
+          VEDR_ENV: test
+      - run: npm install --prefix .vedr-cache/release-tools --ignore-scripts --no-save "@tauri-apps/cli@2.13.1"
+      - if: github.event_name == 'workflow_dispatch'
+        run: node scripts/release.mjs validate ${{ matrix.target }}
+      - name: Install and launch the Windows validation package
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
+        timeout-minutes: 3
+        env:
+          VEDR_ENV: test
+        run: |
+          $setup = Start-Process .\dist\validation\Vedr-windows-x86_64.exe -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "NSIS exited with $($setup.ExitCode)" }
+          $app = Start-Process "$env:LOCALAPPDATA\Vedr Dev\vedr.exe" -PassThru
+          try {
+            for ($i = 0; $i -lt 30 -and !$app.HasExited -and $app.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+            }
+            if ($app.HasExited -or $app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No Vedr window' }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
+      - name: Launch the Linux validation package
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          VEDR_ENV: test
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          dbus-run-session xvfb-run -a bash -ec '
+            ./dist/validation/Vedr-linux-x86_64.AppImage &
+            pid=$!
+            trap "kill $pid || true" EXIT
+            timeout 45 xdotool search --sync --onlyvisible --name Vedr
+          '
+      - if: github.event_name != 'workflow_dispatch'
+        run: node scripts/release.mjs build ${{ matrix.target }}
+        env:
+          VEDR_UPDATER_PUBLIC_KEY: ${{ vars.VEDR_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ github.event_name == 'workflow_dispatch' && 'validation' || 'release' }}-${{ matrix.target }}
+          path: dist/${{ github.event_name == 'workflow_dispatch' && 'validation' || 'release' }}/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [quality, package]
+    if: github.event_name != 'workflow_dispatch' && vars.VEDR_PARITY_APPROVED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist/release
+      - run: node scripts/release.mjs manifest
+      - name: Publish all platforms together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node scripts/release.mjs version)
+          flags=(--verify-tag --latest)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            flags=(--prerelease --latest=false --target "$GITHUB_SHA")
+          fi
+          gh release create "v$version" --title "Vedr $version" --generate-notes "${flags[@]}" dist/release/*

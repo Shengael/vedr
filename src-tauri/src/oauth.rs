@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -400,7 +400,7 @@ fn wait_for_gitlab_callback(
                             &mut stream,
                             "200 OK",
                             "Connecté à Vedr ✓",
-                            "Votre compte GitLab est maintenant connecté dans le Trousseau macOS. Vous pouvez fermer cet onglet.",
+                            "Votre compte GitLab est maintenant connecté dans le coffre du système. Vous pouvez fermer cet onglet.",
                         );
                     }
                     Err(_) => {
@@ -522,7 +522,7 @@ fn http_form_post(url: &str, fields: &[(&str, &str)]) -> Result<Value, String> {
         .collect::<Vec<_>>()
         .join("&");
 
-    let mut child = Command::new("/usr/bin/curl")
+    let mut child = crate::platform::curl()
         .args([
             "--silent",
             "--show-error",
@@ -601,14 +601,17 @@ fn open_in_browser(url: &str) {
     if std::env::var_os("VEDR_TEST_NO_OPEN").is_some() {
         return;
     }
-    let _ = Command::new("/usr/bin/open").arg(url).spawn();
+    let _ = crate::launchpad::open_external_http_url(url);
 }
 
 fn copy_to_clipboard(text: &str) {
     if std::env::var_os("VEDR_TEST_NO_OPEN").is_some() {
         return;
     }
-    if let Ok(mut child) = Command::new("/usr/bin/pbcopy")
+    #[cfg(not(target_os = "macos"))]
+    let _ = crate::platform::copy_text(text);
+    #[cfg(target_os = "macos")]
+    if let Ok(mut child) = std::process::Command::new("/usr/bin/pbcopy")
         .stdin(Stdio::piped())
         .spawn()
     {
@@ -660,9 +663,8 @@ fn parse_query_params(query: &str) -> HashMap<String, String> {
 }
 
 fn random_base64url(len: usize) -> Result<String, String> {
-    let mut file = std::fs::File::open("/dev/urandom").map_err(|e| e.to_string())?;
     let mut buf = vec![0u8; len];
-    file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+    getrandom::fill(&mut buf).map_err(|e| e.to_string())?;
     Ok(base64url_no_pad(&buf))
 }
 

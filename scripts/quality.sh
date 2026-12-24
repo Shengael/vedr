@@ -10,5 +10,6 @@ for features in --no-default-features --all-features; do
   cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets "$features" -- -D warnings
 done
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path src-tauri/Cargo.toml --bin vedr
 ./scripts/test.sh --ui
 ./scripts/test-native-macos.sh

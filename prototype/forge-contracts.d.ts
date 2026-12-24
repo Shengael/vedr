@@ -326,6 +326,16 @@ export interface ProfilesControls extends ControllerUi {
   getRepoPath?: () => string | null;
 }
 
+export interface UpdateStatus {
+  version: string;
+  enabled: boolean;
+}
+
+export interface UpdateCatalog {
+  versions: string[];
+  more: boolean;
+}
+
 export interface SettingsControls extends ControllerUi {
   profiles: ReturnType<typeof import("./profiles.mjs").createProfilesController>;
   getRepo: () => Pick<Repo, "name" | "path"> | null;

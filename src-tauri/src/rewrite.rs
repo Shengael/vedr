@@ -1,10 +1,9 @@
 use crate::{Repository, Result, command, optional, run_command, text, valid_id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
-use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::ffi::OsStringExt;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
@@ -513,9 +512,9 @@ fn prepare(root: &Path, base: &str, replay: impl FnOnce(&Path) -> Result<()>) ->
 
 pub(crate) fn ensure_clean(root: &Path) -> Result<()> {
     let git_dir = git(root, &["rev-parse", "--absolute-git-dir"], &[])?;
-    let git_dir = PathBuf::from(OsString::from_vec(
-        git_dir.strip_suffix(b"\n").unwrap_or(&git_dir).to_vec(),
-    ));
+    let git_dir = PathBuf::from(crate::platform::git_path(
+        git_dir.strip_suffix(b"\n").unwrap_or(&git_dir),
+    )?);
     for marker in [
         "MERGE_HEAD",
         "CHERRY_PICK_HEAD",
@@ -568,11 +567,11 @@ pub(crate) fn ensure_clean(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn nul_paths(output: Vec<u8>) -> Vec<PathBuf> {
+fn nul_paths(output: Vec<u8>) -> Result<Vec<PathBuf>> {
     output
         .split(|byte| *byte == 0)
         .filter(|path| !path.is_empty())
-        .map(|path| PathBuf::from(OsString::from_vec(path.to_vec())))
+        .map(|path| crate::platform::git_path(path).map(PathBuf::from))
         .collect()
 }
 
@@ -599,7 +598,7 @@ fn protect_worktree(root: &Path, before: &str, after: &str) -> Result<()> {
             ],
             &[],
         )
-        .map(nul_paths)
+        .and_then(nul_paths)
     };
     let added = names("--diff-filter=A")?;
     if added.is_empty() {
@@ -613,20 +612,32 @@ fn protect_worktree(root: &Path, before: &str, after: &str) -> Result<()> {
         root,
         &["ls-files", "--others", "--directory", "-z"],
         &[],
-    )?) {
+    )?)? {
         for ancestor in path.ancestors().filter(|path| !path.as_os_str().is_empty()) {
-            if let Some(metadata) =
+            if let Some(_metadata) =
                 metadata_at(root, ancestor)?.filter(|metadata| metadata.is_dir())
             {
-                directories.insert((metadata.dev(), metadata.ino()));
+                #[cfg(unix)]
+                directories.insert((_metadata.dev(), _metadata.ino()));
+                #[cfg(windows)]
+                directories.insert(
+                    root.join(ancestor)
+                        .canonicalize()
+                        .map_err(|e| e.to_string())?,
+                );
             }
         }
     }
     for path in added {
-        if let Some(metadata) = metadata_at(root, &path)?
-            && (!metadata.is_dir() || directories.contains(&(metadata.dev(), metadata.ino())))
-        {
-            return Err(collision(&path));
+        if let Some(metadata) = metadata_at(root, &path)? {
+            #[cfg(unix)]
+            let occupied = directories.contains(&(metadata.dev(), metadata.ino()));
+            #[cfg(windows)]
+            let occupied =
+                directories.contains(&root.join(&path).canonicalize().map_err(|e| e.to_string())?);
+            if !metadata.is_dir() || occupied {
+                return Err(collision(&path));
+            }
         }
         for parent in path
             .ancestors()

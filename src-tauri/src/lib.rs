@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -18,6 +17,7 @@ pub mod launchpad;
 mod network;
 pub mod oauth;
 mod persistence;
+pub mod platform;
 pub mod profiles;
 mod rewrite;
 pub mod session;
@@ -364,11 +364,10 @@ impl Repository {
             {
                 return None;
             }
-            let path = PathBuf::from(OsString::from_vec(
-                location.strip_prefix(b"worktree ")?.to_vec(),
-            ))
-            .canonicalize()
-            .ok()?;
+            let path =
+                PathBuf::from(platform::git_path(location.strip_prefix(b"worktree ")?).ok()?)
+                    .canonicalize()
+                    .ok()?;
             (path != current && path.is_dir()).then_some(path)
         }))
     }
@@ -691,14 +690,27 @@ impl Repository {
     pub(crate) fn trash_file(&self, key: &str) -> Result<()> {
         self.check_worktree_head()?;
         let path = self.local_file(key)?;
-        let status = Command::new("/usr/bin/trash")
-            .arg(path)
-            .status()
-            .map_err(|e| format!("Corbeille macOS indisponible : {e}"))?;
-        if !status.success() {
-            return Err("Impossible de déplacer le fichier dans la corbeille.".into());
+        #[cfg(windows)]
+        return trash::delete(path).map_err(|e| e.to_string());
+        #[cfg(unix)]
+        {
+            #[cfg(target_os = "macos")]
+            let mut trash = Command::new("/usr/bin/trash");
+            #[cfg(target_os = "linux")]
+            let mut trash = {
+                let mut cmd = Command::new("/usr/bin/gio");
+                cmd.arg("trash");
+                cmd
+            };
+            let status = trash
+                .arg(path)
+                .status()
+                .map_err(|e| format!("Corbeille indisponible : {e}"))?;
+            if !status.success() {
+                return Err("Impossible de déplacer le fichier dans la corbeille.".into());
+            }
+            Ok(())
         }
-        Ok(())
     }
 
     pub(crate) fn external_diff(
@@ -738,9 +750,12 @@ impl Repository {
             return Ok(());
         }
         // Keep both snapshots alive until the comparison window closes.
+        #[cfg(target_os = "macos")]
         let code =
             Path::new("/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code");
-        let mut tool = if code.is_file() {
+        #[cfg(not(target_os = "macos"))]
+        let code = platform::editor("code");
+        let mut tool = if !cfg!(target_os = "macos") || code.is_file() {
             let mut cmd = Command::new(code);
             cmd.args(["--wait", "--diff"]);
             cmd
@@ -773,24 +788,54 @@ impl Repository {
         }
         let chosen = editor.unwrap_or("system").trim();
         let line_no = line.unwrap_or(1).max(1);
+        #[cfg(not(target_os = "macos"))]
+        if chosen == "finder" {
+            return open::that(full.parent().ok_or("Dossier introuvable.")?)
+                .map_err(|e| e.to_string());
+        }
         let status = match chosen {
+            #[cfg(target_os = "macos")]
             "finder" => Command::new("/usr/bin/open").arg("-R").arg(&full).status(),
+            #[cfg(target_os = "macos")]
             "textedit" => Command::new("/usr/bin/open").arg("-e").arg(&full).status(),
+            #[cfg(windows)]
+            "textedit" => Command::new("notepad.exe").arg(&full).status(),
+            #[cfg(target_os = "linux")]
+            "textedit" => {
+                let editor = [
+                    "gnome-text-editor",
+                    "gedit",
+                    "kate",
+                    "mousepad",
+                    "xed",
+                    "kwrite",
+                    "code",
+                ]
+                .into_iter()
+                .map(|name| Path::new("/usr/bin").join(name))
+                .find(|path| path.is_file())
+                .ok_or("Aucun éditeur de texte installé.")?;
+                Command::new(editor).arg(&full).status()
+            }
+            #[cfg(target_os = "macos")]
             "vscode" | "code" if line.is_none() => Command::new("/usr/bin/open")
                 .args(["-a", "Visual Studio Code"])
                 .arg(&full)
                 .status(),
-            "vscode" | "code" => Command::new("code")
+            "vscode" | "code" => Command::new(platform::editor("code"))
                 .arg("-g")
                 .arg(format!("{}:{line_no}", full.display()))
                 .status(),
-            "cursor" => Command::new("cursor")
+            "cursor" => Command::new(platform::editor("cursor"))
                 .arg("-g")
                 .arg(format!("{}:{line_no}", full.display()))
                 .status(),
             "zed" => Command::new("zed")
                 .arg(format!("{}:{line_no}", full.display()))
                 .status(),
+            #[cfg(not(target_os = "macos"))]
+            _ => return open::that(&full).map_err(|e| e.to_string()),
+            #[cfg(target_os = "macos")]
             _ => Command::new("/usr/bin/open").arg(&full).status(),
         }
         .map_err(|e| format!("Impossible d’ouvrir l’éditeur externe ({chosen}) : {e}"))?;
@@ -983,14 +1028,14 @@ fn root_for(path: &Path) -> Result<(PathBuf, bool)> {
             (run(path, &["rev-parse", "--absolute-git-dir"], &[])?, false)
         }
     };
-    let root = PathBuf::from(OsString::from_vec(
-        bytes.strip_suffix(b"\n").unwrap_or(&bytes).to_vec(),
-    ));
+    let root = PathBuf::from(platform::git_path(
+        bytes.strip_suffix(b"\n").unwrap_or(&bytes),
+    )?);
     Ok((root, has_worktree))
 }
 
 fn command(root: &Path) -> Command {
-    let mut command = Command::new("/usr/bin/git");
+    let mut command = crate::platform::git();
     for (key, _) in std::env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"GIT_") {
             command.env_remove(key);
@@ -1259,7 +1304,16 @@ fn decode_path(key: &str) -> Result<OsString> {
     {
         return Err("Chemin extérieur au dépôt ou invalide.".into());
     }
-    Ok(OsString::from_vec(bytes))
+    #[cfg(windows)]
+    if bytes.contains(&b'\\')
+        || bytes.contains(&b':')
+        || bytes
+            .split(|b| *b == b'/')
+            .any(|part| part.ends_with(b".") || part.ends_with(b" "))
+    {
+        return Err("Chemin Windows invalide.".into());
+    }
+    platform::git_path(&bytes)
 }
 
 fn parse_files(bytes: &[u8]) -> Result<Vec<ChangedFile>> {
@@ -1334,6 +1388,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stages_commits_and_clones_a_repository_with_spaces_and_unicode() {
+        use crate::worktree::WipArea;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("dépôt test");
+        std::fs::create_dir(&root).unwrap();
+        for args in [
+            &["init", "--quiet", "-b", "main"][..],
+            &["config", "user.name", "Vedr Test"],
+            &["config", "user.email", "test@example.invalid"],
+            &["config", "commit.gpgsign", "false"],
+            &["config", "core.hooksPath", ".no-hooks"],
+        ] {
+            run(&root, args, &[]).unwrap();
+        }
+        let repo = Repository::open(&root).unwrap();
+        std::fs::write(root.join("été 2026.txt"), b"Vedr\n").unwrap();
+        let entry = repo.worktree().unwrap().pop().unwrap();
+        assert_eq!(entry.area, WipArea::Untracked);
+        let staged = repo.update_index_file(entry.area, &entry.file.key).unwrap();
+        assert_eq!(staged[0].area, WipArea::Staged);
+        repo.commit_index("Premier commit").unwrap();
+        let cloned =
+            network::clone_repository(root.to_str().unwrap(), temp.path(), "clone test").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(cloned.join("été 2026.txt"))
+                .unwrap()
+                .trim(),
+            "Vedr"
+        );
+        assert_eq!(
+            Repository::open(&cloned)
+                .unwrap()
+                .info()
+                .unwrap()
+                .branch
+                .as_deref(),
+            Some("main")
+        );
+        assert!(
+            network::clone_repository(root.to_str().unwrap(), temp.path(), "clone test").is_err()
+        );
+    }
+
+    #[test]
     fn rejects_options_revision_syntax_and_paths_outside_repository() {
         for input in ["HEAD", "--all", "HEAD~2", &"g".repeat(40)] {
             assert!(valid_id(input).is_err());
@@ -1348,6 +1446,17 @@ mod tests {
             assert!(decode_path(&path_key(path)).is_err());
         }
         let unusual = b"- file\t\xff.txt";
+        #[cfg(windows)]
+        for path in [
+            unusual.as_slice(),
+            b"..\\outside",
+            b"C:/outside",
+            b"file:stream",
+            b".git./config",
+        ] {
+            assert!(decode_path(&path_key(path)).is_err());
+        }
+        #[cfg(unix)]
         assert_eq!(
             decode_path(&path_key(unusual)).unwrap().as_encoded_bytes(),
             unusual
@@ -1359,6 +1468,9 @@ mod tests {
         let files = parse_files(b"R100\0old\tfile\0new\nfile\0M\0odd\xff\0").unwrap();
         assert_eq!(files[0].old_path.as_deref(), Some("old\tfile"));
         assert_eq!(files[0].path, "new\nfile");
+        #[cfg(windows)]
+        assert!(decode_path(&files[1].key).is_err());
+        #[cfg(unix)]
         assert_eq!(
             decode_path(&files[1].key).unwrap().as_encoded_bytes(),
             b"odd\xff"

@@ -1,3 +1,4 @@
+import { updatePanel } from "./updates.mjs";
 import { formText } from "./form-text.mjs";
 import { applyTheme, families, themeChoice, themeId } from "./themes.mjs";
 import { appPreferences } from "./preferences.mjs";
@@ -7,6 +8,7 @@ import { appPreferences } from "./preferences.mjs";
 
 const GLOBAL_SECTIONS = [
   { id: "general", label: "Général", icon: "settings", group: "Général" },
+  { id: "updates", label: "Mises à jour", icon: "cloud", group: "Général" },
   { id: "notifications", label: "Notifications", icon: "bell", group: "Général" },
   { id: "profiles", label: "Profils", icon: "user", group: "Comptes & Sécurité" },
   { id: "integrations", label: "Intégrations", icon: "plug", group: "Comptes & Sécurité" },
@@ -53,6 +55,9 @@ export function createSettingsController({
   const view = viewElement instanceof HTMLElement ? viewElement : null;
   let visible = false;
   let activeSection = "general";
+  const updates = updatePanel(invoke, esc, () => {
+    if (activeSection === "updates") render();
+  });
   let activeProviderTab = "github";
   let navFilter = "";
   /** @type {AppSettings | null} */
@@ -110,7 +115,7 @@ export function createSettingsController({
             await profiles.load();
             render();
             const uname = res.account.username ? " (@" + res.account.username + ")" : "";
-            setFeedback("Compte connecté via navigateur (OAuth · Trousseau macOS)" + uname + ".");
+            setFeedback("Compte connecté via navigateur (OAuth · coffre du système)" + uname + ".");
             onStatus?.("Compte Forge connecté via OAuth.");
           } else {
             render();
@@ -195,7 +200,9 @@ export function createSettingsController({
   /** @param {string} section */
   async function loadSectionData(section) {
     if (!invoke) return;
-    if (section === "profiles") {
+    if (section === "updates") {
+      void updates.check();
+    } else if (section === "profiles") {
       await profiles.load();
       discoveredIdentities = (await profiles.call("discoverIdentities").catch(() => [])) || [];
     } else if (section === "integrations") {
@@ -475,7 +482,7 @@ export function createSettingsController({
       '<div class="settings-form-rows">' +
       '<div class="settings-row"><label for="set-ssh-agent">Agent SSH local</label><div class="settings-control"><label class="settings-check"><input id="set-ssh-agent" type="checkbox" data-setting="useLocalSshAgent"' +
       (s.useLocalSshAgent !== false ? " checked" : "") +
-      "> Utiliser l’agent SSH du système (macOS ssh-agent)</label></div></div>" +
+      "> Utiliser l’agent SSH du système (ssh-agent)</label></div></div>" +
       '<div class="settings-row"><label for="set-ssh-priv">Clé privée SSH</label><div class="settings-control"><input id="set-ssh-priv" type="text" data-setting="sshPrivateKey" value="' +
       esc(s.sshPrivateKey || "") +
       '" placeholder="~/.ssh/id_ed25519"></div></div>' +
@@ -536,8 +543,8 @@ export function createSettingsController({
               '<span class="int-status-badge">' +
               (acc.hasToken
                 ? acc.authMode === "oauth"
-                  ? "✓ Connecté (OAuth · Trousseau)"
-                  : "✓ Connecté (PAT · Trousseau)"
+                  ? "✓ Connecté (OAuth · coffre du système)"
+                  : "✓ Connecté (PAT · coffre du système)"
                 : "Sans jeton") +
               "</span>" +
               '<div class="int-account-actions">' +
@@ -683,8 +690,8 @@ export function createSettingsController({
       "</div>" +
       '<p class="dialog-hint">' +
       esc(tokenScopeHint) +
-      " · Le jeton est stocké exclusivement dans le Trousseau macOS.</p>" +
-      '<div class="pm-form-actions"><button type="submit" class="button">Enregistrer le PAT dans le Trousseau</button></div>' +
+      " · Le jeton est stocké exclusivement dans le coffre du système.</p>" +
+      '<div class="pm-form-actions"><button type="submit" class="button">Enregistrer le PAT dans le coffre du système</button></div>' +
       "</form>" +
       "</div>"
     );
@@ -702,7 +709,7 @@ export function createSettingsController({
         ["vscode", "Visual Studio Code (code)"],
         ["cursor", "Cursor (cursor)"],
         ["zed", "Zed (zed)"],
-        ["system", "Application macOS par défaut (open)"],
+        ["system", "Application par défaut du système"],
       ]
         .map(
           ([val, lbl]) =>
@@ -983,6 +990,8 @@ export function createSettingsController({
 
   function renderBody() {
     switch (activeSection) {
+      case "updates":
+        return updates.html();
       case "general":
         return renderGeneralSection();
       case "profiles":
@@ -1147,6 +1156,10 @@ export function createSettingsController({
       if (!(event.target instanceof Element)) return;
       const btn = event.target.closest("button");
       if (!btn) return;
+      if (btn.id === "update-check") return updates.check();
+      if (btn.id === "update-older") return updates.check(true);
+      if (btn.id === "update-notes") return updates.notes();
+      if (btn.id === "update-install") return updates.install();
       if (btn.id === "settings-exit") {
         close();
         return;
@@ -1322,7 +1335,7 @@ export function createSettingsController({
         if (btn.dataset.armed !== "true") {
           btn.dataset.armed = "true";
           btn.textContent = "Confirmer ?";
-          setFeedback("Cliquez à nouveau sur « Confirmer ? » pour déconnecter ce compte et supprimer le jeton du Trousseau.");
+          setFeedback("Cliquez à nouveau sur « Confirmer ? » pour déconnecter ce compte et supprimer le jeton du coffre du système.");
           setTimeout(() => {
             if (btn.isConnected && btn.dataset.armed === "true") {
               delete btn.dataset.armed;
@@ -1335,7 +1348,7 @@ export function createSettingsController({
           await profiles.call("deleteForgeAccount", { id: btn.dataset.intDisconnect });
           await profiles.load();
           render();
-          setFeedback("Compte déconnecté et supprimé du Trousseau macOS.");
+          setFeedback("Compte déconnecté et supprimé du coffre du système.");
         } catch (err) {
           setFeedback(String(err), true);
         }
@@ -1359,6 +1372,10 @@ export function createSettingsController({
       if (!(event.target instanceof Element)) return;
       const target = event.target;
       if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return;
+      if (target instanceof HTMLSelectElement && target.id.startsWith("update-")) {
+        updates.change(target);
+        return;
+      }
       if (target.id === "settings-profile-select") {
         await profiles.switchProfile(target.value);
         render();
@@ -1454,7 +1471,7 @@ export function createSettingsController({
           });
           await profiles.load();
           render();
-          setFeedback("Compte connecté et jeton enregistré dans le Trousseau macOS.");
+          setFeedback("Compte connecté et jeton enregistré dans le coffre du système.");
           onStatus?.("Compte Forge connecté.");
         } catch (err) {
           setFeedback(String(err), true);

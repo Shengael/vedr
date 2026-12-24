@@ -99,7 +99,20 @@ const invoke = window.__TAURI__?.core.invoke;
 function openPathInvoke(command, args) {
   return invoke?.(command, args);
 }
-if (window.__TAURI_INTERNALS__ && /Mac/i.test(navigator.platform || navigator.userAgent)) {
+const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
+/** @param {string} label */
+function shortcutLabel(label) {
+  return mac ? label : label.replaceAll("⌘", "Ctrl +").replaceAll("⇧", "Maj +").replaceAll("⌥", "Alt +");
+}
+if (!mac) {
+  for (const element of document.querySelectorAll("[title*='⌘']")) {
+    if (element instanceof HTMLElement) element.title = shortcutLabel(element.title);
+  }
+  for (const element of document.querySelectorAll("#search-shortcut, [data-switcher-action=open-folder] small")) {
+    element.textContent = shortcutLabel(element.textContent || "");
+  }
+}
+if (window.__TAURI_INTERNALS__ && mac) {
   document.body.classList.add("is-native-mac");
 }
 const WIP = "wip";
@@ -850,7 +863,7 @@ function loadRepository({ session, repo }, { keepRewrite = true, fromTab = false
     state.refsByCommit.set(ref.target, refs);
   }
   requiredElement("#repo-name", "span").textContent = repo.name;
-  requiredElement("#open-repository", "button").title = repo.path + " · Changer de dépôt (ou ⌘ O pour ouvrir un dossier)";
+  requiredElement("#open-repository", "button").title = repo.path + shortcutLabel(" · Changer de dépôt (ou ⌘ O pour ouvrir un dossier)");
   requiredElement("#branch-label", "span").hidden = false;
   requiredElement("#branch-label span", "span").textContent = repo.branch || (repo.head ? "HEAD détachée" : "Sans commit");
   requiredElement("#branch-label", "span").title = [repo.branch, repo.path].filter(Boolean).join(" · ");
@@ -1108,7 +1121,7 @@ function branchLeaf(ref, depth = 1) {
     '"' + (local ? ' data-local-branch="' + esc(ref.name) + '"' : ' data-remote-branch="' + esc(ref.name) + '"') + (active ? ' aria-current="true"' : '') +
     ' aria-label="' + esc(description) + '" title="' + esc(description +
       (active ? "" : local ? " · Double-clic pour se placer sur cette branche · Clic droit pour plus d’options" :
-        " · Double-clic ou ⌘ Entrée pour aligner la branche locale sur cette référence")) + '">' +
+        shortcutLabel(" · Double-clic ou ⌘ Entrée pour aligner la branche locale sur cette référence"))) + '">' +
     '<span class="ref-name">' + esc(ref.label) + '</span>' +
     refIndicators([active ? "check" : "", local ? "local" : "cloud"], ref.tracking) + '</button>' +
     branchAction(ref, "solo", "filter", "Solo", graphKey(state.solo) === graphKey(ref)) +
@@ -1633,7 +1646,7 @@ function updateCompareAvailability() {
 function renderHint() {
   const activeView = document.body.dataset.activeView || "repo";
   if (activeView === "hub") {
-    requiredElement("#run-hint", "span").textContent = "⌘O ouvrir un dossier · ⌘T nouvel onglet";
+    requiredElement("#run-hint", "span").textContent = shortcutLabel("⌘ O ouvrir un dossier · ⌘ T nouvel onglet");
     return;
   }
   if (activeView === "launchpad") {
@@ -3677,7 +3690,7 @@ function openShortcutsDialog() {
     "</button></div>" +
     '<div class="shortcuts-list">' +
     shortcuts
-      .map(([k, d]) => '<div class="shortcut-row"><span>' + esc(d) + "</span><kbd>" + esc(k) + "</kbd></div>")
+      .map(([k, d]) => '<div class="shortcut-row"><span>' + esc(d) + "</span><kbd>" + esc(shortcutLabel(k)) + "</kbd></div>")
       .join("") +
     "</div>";
   dlg.showModal();
@@ -4167,5 +4180,5 @@ if (invoke) {
 } else {
   finishStartup();
   requiredElement("#welcome-open", "button").disabled = requiredElement("#open-repository", "button").disabled = true;
-  requiredElement("#welcome p", "p").textContent = "Cette interface est intégrée à Vedr.app. Lancez l’application macOS pour ouvrir ou cloner un dépôt Git.";
+  requiredElement("#welcome p", "p").textContent = "Lancez l’application Vedr pour ouvrir ou cloner un dépôt Git.";
 }

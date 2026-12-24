@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::RwLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,7 +111,7 @@ impl Default for AppSettings {
             show_line_numbers: true,
             word_wrap: false,
             default_diff_mode: "split".into(),
-            terminal_shell: "/bin/zsh".into(),
+            terminal_shell: crate::platform::DEFAULT_SHELL.into(),
             terminal_font_size: 12,
             gitlab_oauth_client_id: String::new(),
             gitlab_self_oauth_client_id: String::new(),
@@ -187,7 +186,7 @@ fn settings_file() -> Option<PathBuf> {
 }
 
 fn git_config_get(repo: &Path, key: &str) -> String {
-    Command::new("/usr/bin/git")
+    crate::platform::git()
         .arg("-C")
         .arg(repo)
         .args(["config", "--local", "--get", key])
@@ -201,14 +200,14 @@ fn git_config_get(repo: &Path, key: &str) -> String {
 fn git_config_set_or_unset(repo: &Path, key: &str, value: &str) -> Result<(), String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        let _ = Command::new("/usr/bin/git")
+        let _ = crate::platform::git()
             .arg("-C")
             .arg(repo)
             .args(["config", "--local", "--unset-all", key])
             .output();
         return Ok(());
     }
-    let out = Command::new("/usr/bin/git")
+    let out = crate::platform::git()
         .arg("-C")
         .arg(repo)
         .args(["config", "--local", key, trimmed])
@@ -221,7 +220,7 @@ fn git_config_set_or_unset(repo: &Path, key: &str, value: &str) -> Result<(), St
 }
 
 fn list_sparse_patterns(repo: &Path) -> Vec<String> {
-    Command::new("/usr/bin/git")
+    crate::platform::git()
         .arg("-C")
         .arg(repo)
         .args(["sparse-checkout", "list"])
@@ -240,7 +239,7 @@ fn list_sparse_patterns(repo: &Path) -> Vec<String> {
 }
 
 fn list_ssh_keys() -> Vec<SshKeyEntry> {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = std::env::home_dir() else {
         return Vec::new();
     };
     let ssh_dir = home.join(".ssh");
@@ -442,7 +441,7 @@ mod tests {
         let repo = dir.path().join("repo");
         fs::create_dir_all(&repo).unwrap();
         assert!(
-            Command::new("/usr/bin/git")
+            crate::platform::git()
                 .arg("-C")
                 .arg(&repo)
                 .args(["init", "-b", "main"])

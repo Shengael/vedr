@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,8 +43,8 @@ pub fn global_gitconfig_path() -> Result<PathBuf, String> {
     {
         return Ok(PathBuf::from(explicit));
     }
-    let home = std::env::var_os("HOME").ok_or("Répertoire personnel introuvable.")?;
-    Ok(PathBuf::from(home).join(".gitconfig"))
+    let home = std::env::home_dir().ok_or("Répertoire personnel introuvable.")?;
+    Ok(home.join(".gitconfig"))
 }
 
 pub fn ssh_config_path() -> Result<PathBuf, String> {
@@ -54,15 +53,15 @@ pub fn ssh_config_path() -> Result<PathBuf, String> {
     {
         return Ok(PathBuf::from(explicit));
     }
-    let home = std::env::var_os("HOME").ok_or("Répertoire personnel introuvable.")?;
-    Ok(PathBuf::from(home).join(".ssh").join("config"))
+    let home = std::env::home_dir().ok_or("Répertoire personnel introuvable.")?;
+    Ok(home.join(".ssh").join("config"))
 }
 
 fn expand_tilde(raw: &str) -> PathBuf {
     if let Some(rest) = raw.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
+        && let Some(home) = std::env::home_dir()
     {
-        return PathBuf::from(home).join(rest);
+        return home.join(rest);
     }
     PathBuf::from(raw)
 }
@@ -173,7 +172,7 @@ pub fn discover_git_identities() -> Result<Vec<DiscoveredIdentity>, String> {
 }
 
 fn git_config_get(repo_path: &Path, key: &str) -> Option<String> {
-    let mut cmd = Command::new("/usr/bin/git");
+    let mut cmd = crate::platform::git();
     cmd.current_dir(repo_path)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(["config", "--get", key]);
@@ -256,7 +255,7 @@ pub fn apply_identity_to_repo(
         return Err("Le nom et l’email Git sont obligatoires.".into());
     }
     for (key, value) in [("user.name", name), ("user.email", email)] {
-        let status = Command::new("/usr/bin/git")
+        let status = crate::platform::git()
             .current_dir(repo_path)
             .args(["config", "--local", key, value])
             .status()
@@ -266,7 +265,7 @@ pub fn apply_identity_to_repo(
         }
     }
     if let Some(sk) = signing_key.map(str::trim).filter(|s| !s.is_empty()) {
-        let _ = Command::new("/usr/bin/git")
+        let _ = crate::platform::git()
             .current_dir(repo_path)
             .args(["config", "--local", "user.signingkey", sk])
             .status();
@@ -304,6 +303,10 @@ pub fn preview_include_if(
     if prefix.is_empty() || name.is_empty() || email.is_empty() {
         return Err("Dossier parent, nom et email sont requis pour includeIf.".into());
     }
+    #[cfg(windows)]
+    {
+        prefix = prefix.replace('\\', "/");
+    }
     if !prefix.ends_with('/') {
         prefix.push('/');
     }
@@ -321,7 +324,11 @@ pub fn preview_include_if(
 
     let snippet = format!(
         "[includeIf \"gitdir:{prefix}\"]\n\tpath = {}\n",
-        aux_path.display()
+        if cfg!(windows) {
+            aux_path.to_string_lossy().replace('\\', "/")
+        } else {
+            aux_path.display().to_string()
+        }
     );
     let existing = fs::read_to_string(&global_path).unwrap_or_default();
     let already_present = existing.contains(&format!("[includeIf \"gitdir:{prefix}\"]"));
@@ -377,6 +384,8 @@ pub fn preview_ssh_config(
     let alias = host_alias.trim();
     let host = hostname.trim();
     let key = identity_file.trim();
+    #[cfg(windows)]
+    let key = key.replace('\\', "/");
     if alias.is_empty()
         || host.is_empty()
         || key.is_empty()
@@ -407,6 +416,7 @@ pub fn apply_ssh_config(
     hostname: &str,
     identity_file: &str,
 ) -> Result<ConfigPreview, String> {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let preview = preview_ssh_config(host_alias, hostname, identity_file)?;
     if preview.already_present {
@@ -415,6 +425,7 @@ pub fn apply_ssh_config(
     let target = PathBuf::from(&preview.target_file);
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
         let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
     }
     let mut current = fs::read_to_string(&target).unwrap_or_default();
@@ -426,6 +437,7 @@ pub fn apply_ssh_config(
     }
     current.push_str(&preview.added_snippet);
     fs::write(&target, current).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
     let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o600));
     Ok(preview)
 }

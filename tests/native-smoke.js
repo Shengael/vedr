@@ -27,6 +27,11 @@
     await capture("graphe");
     button("#settings-btn").click();
     await wait(() => button('[data-settings-nav="ui"]'), "Préférences natives");
+    button('[data-settings-nav="updates"]').click();
+    const status = await window.__TAURI__.core.invoke("update_status");
+    if (status.enabled || !status.version) throw Error("Installation interdite dans la version de test");
+    await wait(() => button(".settings-section h3")?.textContent === "Vedr " + status.version &&
+      !button("#update-install"), "Version installée et isolation des mises à jour");
     button('[data-settings-nav="ui"]').click();
     await wait(() => button("#theme-picker"), "Sélecteur de thème");
     for (const id of ["ocean-light", "vedr"]) {

@@ -1,10 +1,14 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::fs::File;
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
+#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -63,8 +67,17 @@ struct PtySession {
     id: u64,
     cwd: String,
     title: String,
+    #[cfg(windows)]
+    master: Mutex<Box<dyn portable_pty::MasterPty + Send>>,
+    #[cfg(windows)]
+    writer: Mutex<Box<dyn Write + Send>>,
+    #[cfg(windows)]
+    child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
+    #[cfg(unix)]
     master: File,
+    #[cfg(unix)]
     write_lock: Mutex<()>,
+    #[cfg(unix)]
     child: Mutex<Child>,
     buffer: Arc<Mutex<Vec<u8>>>,
     alive: Arc<AtomicBool>,
@@ -112,16 +125,18 @@ impl TerminalManager {
         value.map_err(|e| e.to_string())
     }
 
+    #[cfg(unix)]
     pub fn spawn(&self, cwd: &Path, cols: u16, rows: u16) -> Result<TerminalInfo, String> {
         let shell = std::env::var("SHELL")
             .ok()
             .filter(|s| Path::new(s).is_file())
-            .unwrap_or_else(|| "/bin/zsh".into());
+            .unwrap_or_else(|| crate::platform::DEFAULT_SHELL.into());
         let mut command = Command::new(shell);
         command.arg("-i");
         self.spawn_with_command(cwd, cols, rows, command)
     }
 
+    #[cfg(unix)]
     fn spawn_with_command(
         &self,
         cwd: &Path,
@@ -137,7 +152,7 @@ impl TerminalManager {
         }
         let (writer_file, slave) = open_pty(cols, rows)
             .map_err(|err| format!("Impossible de créer un pseudo-terminal : {err}"))?;
-        let mut reader_file = writer_file.try_clone().map_err(|err| err.to_string())?;
+        let reader_file = writer_file.try_clone().map_err(|err| err.to_string())?;
         let stdin = slave.try_clone().map_err(|err| err.to_string())?;
         let stdout = slave.try_clone().map_err(|err| err.to_string())?;
 
@@ -166,6 +181,40 @@ impl TerminalManager {
         })?;
         drop(cmd);
 
+        self.register(cwd, reader_file, writer_file, child)
+    }
+
+    #[cfg(windows)]
+    pub fn spawn(&self, cwd: &Path, cols: u16, rows: u16) -> Result<TerminalInfo, String> {
+        use portable_pty::{CommandBuilder, native_pty_system};
+        if !cwd.is_dir() {
+            return Err("Dossier du terminal introuvable.".into());
+        }
+        let pair = native_pty_system()
+            .openpty(window_size(cols, rows))
+            .map_err(|e| e.to_string())?;
+        let mut command = CommandBuilder::new(crate::platform::DEFAULT_SHELL);
+        command.cwd(cwd);
+        command.env("VEDR_TERMINAL", "1");
+        let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+        let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+        let child = pair
+            .slave
+            .spawn_command(command)
+            .map_err(|e| e.to_string())?;
+        self.register(cwd, reader, pair.master, writer, child)
+    }
+
+    fn register(
+        &self,
+        cwd: &Path,
+        mut reader_file: impl Read + Send + 'static,
+        #[cfg(unix)] writer_file: File,
+        #[cfg(unix)] child: Child,
+        #[cfg(windows)] master: Box<dyn portable_pty::MasterPty + Send>,
+        #[cfg(windows)] writer: Box<dyn Write + Send>,
+        #[cfg(windows)] child: Box<dyn portable_pty::Child + Send + Sync>,
+    ) -> Result<TerminalInfo, String> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
         let alive = Arc::new(AtomicBool::new(true));
@@ -182,7 +231,13 @@ impl TerminalManager {
             id,
             cwd: cwd_str.clone(),
             title: title.clone(),
+            #[cfg(windows)]
+            master: Mutex::new(master),
+            #[cfg(windows)]
+            writer: Mutex::new(writer),
+            #[cfg(unix)]
             master: writer_file,
+            #[cfg(unix)]
             write_lock: Mutex::new(()),
             child: Mutex::new(child),
             buffer,
@@ -225,7 +280,11 @@ impl TerminalManager {
 
     pub fn write(&self, id: u64, bytes: &[u8]) -> Result<(), String> {
         let session = self.get(id)?;
+        #[cfg(windows)]
+        let mut writer = session.writer.lock().map_err(|e| e.to_string())?;
+        #[cfg(unix)]
         let _write = session.write_lock.lock().map_err(|err| err.to_string())?;
+        #[cfg(unix)]
         let mut writer = &session.master;
         writer.write_all(bytes).map_err(|e| e.to_string())?;
         writer.flush().map_err(|e| e.to_string())
@@ -233,6 +292,14 @@ impl TerminalManager {
 
     pub fn resize(&self, id: u64, cols: u16, rows: u16) -> Result<(), String> {
         let session = self.get(id)?;
+        #[cfg(windows)]
+        return session
+            .master
+            .lock()
+            .map_err(|e| e.to_string())?
+            .resize(window_size(cols, rows))
+            .map_err(|e| e.to_string());
+        #[cfg(unix)]
         resize_pty(&session.master, cols, rows).map_err(|err| err.to_string())
     }
 
@@ -278,6 +345,17 @@ impl TerminalManager {
     }
 }
 
+#[cfg(windows)]
+fn window_size(cols: u16, rows: u16) -> portable_pty::PtySize {
+    portable_pty::PtySize {
+        rows: rows.max(4),
+        cols: cols.max(20),
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+
+#[cfg(unix)]
 fn window_size(cols: u16, rows: u16) -> libc::winsize {
     libc::winsize {
         ws_row: rows.max(4),
@@ -287,6 +365,7 @@ fn window_size(cols: u16, rows: u16) -> libc::winsize {
     }
 }
 
+#[cfg(unix)]
 #[allow(unsafe_code)]
 fn open_pty(cols: u16, rows: u16) -> io::Result<(File, File)> {
     let mut master = -1;
@@ -318,6 +397,7 @@ fn open_pty(cols: u16, rows: u16) -> io::Result<(File, File)> {
     Ok((master, slave))
 }
 
+#[cfg(unix)]
 #[allow(unsafe_code)]
 fn attach_controlling_terminal(command: &mut Command) {
     // SAFETY: this hook runs after Command maps the owned PTY slave onto stdin.
@@ -334,6 +414,7 @@ fn attach_controlling_terminal(command: &mut Command) {
     }
 }
 
+#[cfg(unix)]
 #[allow(unsafe_code)]
 fn resize_pty(master: &File, cols: u16, rows: u16) -> io::Result<()> {
     let size = window_size(cols, rows);
@@ -395,6 +476,30 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
+    #[cfg(windows)]
+    fn terminal_powershell_responds_to_input() {
+        let directory = tempfile::tempdir().unwrap();
+        let terminal = TerminalManager::default();
+        let session = terminal.spawn(directory.path(), 80, 24).unwrap();
+        terminal.resize(session.id, 93, 37).unwrap();
+        terminal
+            .write(session.id, b"Write-Output (1234 * 5678)\r")
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut output = String::new();
+        while Instant::now() < deadline {
+            output.push_str(&terminal.poll(session.id).unwrap().data);
+            if output.contains("7006652") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        terminal.close(session.id);
+        assert!(output.contains("7006652"), "{output:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn terminal_shell_observes_resized_pty() {
         let directory = tempfile::tempdir().unwrap();
         let terminal = TerminalManager::default();

@@ -104,6 +104,15 @@ async function launch(temp, fixture, extraEnv = {}) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.addScriptToEvaluateOnNewDocument", {
     source: `window.__TAURI__ = { core: { invoke: async (command, args) => {
+      if (command === "launchpad_request" && args.request.action === "openExternalUrl") {
+        window.releaseUrl = args.request.url;
+        return;
+      }
+      if (command === "update_status") return {version:"1.2.0", enabled:true};
+      if (command === "list_updates") return args.page === 1
+        ? { versions: ["1.3.0-nightly.7","1.2.0"], more:true }
+        : { versions: ["1.1.0"], more:false };
+      if (command === "install_update") { window.installTarget = args.version; throw Error("Signature invalide"); }
       const response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({command, ...args})});
       const result = await response.json();
       if (result.error) throw Error(result.error);
@@ -203,6 +212,24 @@ test("Jalon 3: Profile switcher, Identity guardrail before commit, Forge account
       document.querySelector('#set-profile-form button[type="submit"]').click();
     `);
     await browser.wait("document.querySelector('#settings-feedback')?.textContent.includes('enregistré')", "Profile saved");
+
+    await browser.evaluate("document.querySelector('[data-settings-nav=updates]').click()");
+    await browser.wait("document.querySelector('#update-version')?.value === '1.2.0'", "Stable selected");
+    assert.equal(await browser.evaluate("document.querySelector('#update-install').disabled"), true);
+    await browser.evaluate("document.querySelector('#update-older').click()");
+    await browser.wait("document.querySelector('#update-version').options.length === 2", "Previous versions");
+    await browser.evaluate(`const chooseVersion = (id, value) => {
+        const field = document.getElementById(id);
+        field.value = value;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      chooseVersion('update-version', '1.1.0');
+      document.querySelector('#update-notes').click();
+      document.querySelector('#update-install').click();`);
+    assert.equal(await browser.evaluate("window.releaseUrl"), "https://github.com/Shengael/vedr/releases/tag/v1.1.0");
+    await browser.wait("window.installTarget === '1.1.0' && document.querySelector('.settings-section').textContent.includes('Signature invalide')", "Rollback failure remains visible");
+    await browser.evaluate("chooseVersion('update-channel', 'nightly'); document.querySelector('#update-install').click()");
+    await browser.wait("window.installTarget === '1.3.0-nightly.7'", "Explicit nightly target");
 
     // Connect mock GitLab account in Keychain & test connection via unified Preferences -> Integrations
     await browser.evaluate("document.querySelector('[data-settings-nav=\"integrations\"]').click()");

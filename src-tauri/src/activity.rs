@@ -1,7 +1,6 @@
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -103,7 +102,7 @@ pub fn run_git_logged(
     extra_env: &[(String, String)],
 ) -> Result<(ActivityEntry, Vec<u8>), String> {
     let started = Instant::now();
-    let mut cmd = Command::new("/usr/bin/git");
+    let mut cmd = crate::platform::git();
     cmd.current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")

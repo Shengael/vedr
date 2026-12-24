@@ -50,7 +50,7 @@ export function createRepoSwitcher({
       const name =
         s?.name ||
         tab?.name ||
-        repoPath.split("/").filter(Boolean).pop() ||
+        repoPath.split(/[\\/]/).filter(Boolean).pop() ||
         repoPath;
       ordered.push({
         path: repoPath,

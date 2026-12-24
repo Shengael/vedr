@@ -1372,13 +1372,17 @@ pub fn open_external_http_url(raw: &str) -> Result<(), String> {
         .arg(safe_url)
         .status()
         .map_err(|e| format!("Impossible d’ouvrir le navigateur : {e}"))?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return open::that(safe_url).map_err(|e| e.to_string());
+    #[cfg(target_os = "linux")]
     let status = std::process::Command::new("xdg-open")
         .arg(safe_url)
         .status()
         .map_err(|e| format!("Impossible d’ouvrir le navigateur : {e}"))?;
+    #[cfg(unix)]
     if !status.success() {
         return Err("Le navigateur n’a pas pu ouvrir ce lien.".into());
     }
+    #[cfg(unix)]
     Ok(())
 }

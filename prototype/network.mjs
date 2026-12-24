@@ -21,7 +21,7 @@ const operations = {
 
 /** @param {string} source */
 function suggestedFolder(source) {
-  let path = source.trim();
+  let path = source.trim().replaceAll("\\", "/");
   if (/^(https?|ssh|file):\/\//i.test(path)) {
     try {
       path = new URL(path).pathname;

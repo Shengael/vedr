@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(feature = "native-smoke")]
@@ -16,9 +17,14 @@ type NativeSession = Arc<Session>;
 async fn worker<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(task)
-        .await
-        .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = updates::OPERATIONS
+            .try_read()
+            .map_err(|_| "Redémarrage en cours.")?;
+        task()
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -247,6 +253,7 @@ fn main() {
     };
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let menu = context_menu::build_app_menu(app.handle())?;
             app.set_menu(menu)?;
@@ -256,6 +263,9 @@ fn main() {
         .manage(Arc::new(Session::default()));
     #[cfg(not(feature = "native-smoke"))]
     let app = app.invoke_handler(tauri::generate_handler![
+        updates::update_status,
+        updates::list_updates,
+        updates::install_update,
         app_env,
         choose_repository,
         open_repository_path,
@@ -279,6 +289,9 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let app = app
         .invoke_handler(tauri::generate_handler![
+            updates::update_status,
+            updates::list_updates,
+            updates::install_update,
             app_env,
             choose_repository,
             open_repository_path,
@@ -483,3 +496,4 @@ async fn native_smoke_capture(window: tauri::WebviewWindow, state: String) -> Re
     .await
 }
 mod context_menu;
+mod updates;

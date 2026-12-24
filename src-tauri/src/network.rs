@@ -1,6 +1,8 @@
 use crate::{Repository, Result, command, rewrite, valid_id};
 use serde::Serialize;
+#[cfg(unix)]
 use std::ffi::CString;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -728,6 +730,13 @@ pub(crate) fn clone_repository_with_options(
     Ok(destination)
 }
 
+#[cfg(windows)]
+fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+    // Windows refuses to replace an existing directory with a directory.
+    std::fs::rename(from, to)
+}
+
+#[cfg(unix)]
 #[allow(unsafe_code)]
 fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
     let from = CString::new(from.as_os_str().as_bytes())?;

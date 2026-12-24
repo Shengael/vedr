@@ -101,7 +101,7 @@ export function createProfilesController({
       '<div class="dropdown-section-label">Profils</div>' +
       items +
       "<hr>" +
-      '<button type="button" role="menuitem" data-open-settings="general">Préférences… <small class="muted">⌘ ,</small></button>' +
+      '<button type="button" role="menuitem" data-open-settings="general">Préférences…</button>' +
       '<button type="button" role="menuitem" data-open-settings="profiles">Gérer profils &amp; identités…</button>' +
       '<button type="button" role="menuitem" data-open-settings="integrations">Intégrations GitLab / GitHub…</button>' +
       '<button type="button" role="menuitem" data-open-settings="ssh">Assistant SSH…</button>' +
@@ -212,7 +212,7 @@ export function createProfilesController({
       '<div class="segmented" role="tablist" aria-label="Sections profils">' +
       [
         ["profiles", "Profils & Identités"],
-        ["accounts", "GitLab / GitHub (Trousseau)"],
+        ["accounts", "GitLab / GitHub (coffre du système)"],
         ["ssh", "Assistant SSH"],
       ]
         .map(
@@ -337,7 +337,7 @@ export function createProfilesController({
                 '<div class="muted">' +
                 esc(acc.baseUrl) +
                 (acc.username ? " · @" + esc(acc.username) : "") +
-                (acc.hasToken ? " · Trousseau macOS ✓" : " · Sans jeton") +
+                (acc.hasToken ? " · coffre du système ✓" : " · Sans jeton") +
                 "</div></div>" +
                 '<div class="pm-account-actions">' +
                 '<button type="button" class="button" data-pm-test-account="' +
@@ -349,7 +349,7 @@ export function createProfilesController({
                 "</div></div>"
             )
             .join("")
-        : '<p class="dialog-hint">Aucun compte GitLab ou GitHub connecté. Les jetons sont stockés exclusivement dans le Trousseau macOS.</p>';
+        : '<p class="dialog-hint">Aucun compte GitLab ou GitHub connecté. Les jetons sont stockés exclusivement dans le coffre du système.</p>';
       body =
         '<div class="pm-accounts-list">' +
         listHtml +
@@ -361,9 +361,9 @@ export function createProfilesController({
         '<label>Nom du compte<input name="name" placeholder="Affluences GitLab" required></label>' +
         '<label>URL de l’instance<input name="baseUrl" value="https://gitlab.com" required></label>' +
         '<input type="hidden" name="profileId" value="' + esc(state.activeProfileId) + '">' +
-        '<label style="grid-column:1/-1">Jeton d’accès personnel (stocké dans le Trousseau macOS)<input name="token" type="password" placeholder="glpat-... ou ghp_..." required autocomplete="off"></label>' +
+        '<label style="grid-column:1/-1">Jeton d’accès personnel (stocké dans le coffre du système)<input name="token" type="password" placeholder="glpat-... ou ghp_..." required autocomplete="off"></label>' +
         "</div>" +
-        '<div class="pm-form-actions"><button type="submit" class="button compare-button">Enregistrer dans le Trousseau</button></div>' +
+        '<div class="pm-form-actions"><button type="submit" class="button compare-button">Enregistrer dans le coffre du système</button></div>' +
         "</form>";
     } else {
       body =
@@ -629,7 +629,7 @@ export function createProfilesController({
       if (btn.dataset.pmDeleteAccount) {
         state = await call("deleteForgeAccount", { id: btn.dataset.pmDeleteAccount }) ?? state;
         renderModal();
-        showFeedback("Compte supprimé du Trousseau macOS.");
+        showFeedback("Compte supprimé du coffre du système.");
         return;
       }
       if (btn.hasAttribute("data-pm-apply-ssh") && sshPreview) {
@@ -713,7 +713,7 @@ export function createProfilesController({
             token: formText(fd, "token"),
           }) ?? state;
           renderModal();
-          showFeedback("Compte enregistré (jeton stocké dans le Trousseau macOS).");
+          showFeedback("Compte enregistré (jeton stocké dans le coffre du système).");
         } catch (err) {
           showFeedback(String(err), true);
         }

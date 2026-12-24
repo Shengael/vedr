@@ -4,6 +4,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 export CARGO_HOME="${CARGO_HOME:-$root/.vedr-cache/cargo}"
 
+version=$(/usr/bin/plutil -extract version raw src-tauri/tauri.conf.json)
 mode="prod"
 case "${1:-}" in
   prod|dev|debug)
@@ -51,8 +52,8 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>${app_name}</string>
   <key>CFBundleDisplayName</key><string>${app_name}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>${version}</string>
+  <key>CFBundleVersion</key><string>${version}</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>

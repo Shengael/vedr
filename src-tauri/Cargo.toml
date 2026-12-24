@@ -5,8 +5,9 @@ edition = "2024"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:tauri-plugin-updater", "dep:semver"]
 dev-env = []
+release-test = ["desktop", "tauri/test"]
 native-smoke = ["desktop", "dep:block2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-web-kit"]
 
 [dependencies]
@@ -15,15 +16,34 @@ url = "2"
 tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", optional = true }
+tauri = { version = "2", optional = true, features = [] }
 tauri-plugin-dialog = { version = "2", optional = true }
 block2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSImage"], optional = true }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSData", "NSError", "NSProcessInfo", "NSString", "std"], optional = true }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["WKWebView", "WKSnapshotConfiguration", "block2", "objc2-app-kit"], optional = true }
+tauri-plugin-updater = { version = "2.14.1", optional = true }
+semver = { version = "1", optional = true }
+getrandom = "0.4"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+open = { version = "5", features = ["shellexecute-on-windows"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", features = ["windows-native"] }
+portable-pty = "0.9"
+trash = { version = "5.4", default-features = false, features = ["coinit_apartmentthreaded"] }
 
 [build-dependencies]
-tauri-build = { version = "2", optional = true }
+tauri-build = { version = "2", optional = true, features = [] }
+
+[[example]]
+name = "verify_update"
+required-features = ["release-test"]
 
 [[bin]]
 name = "vedr"
